@@ -1,3 +1,6 @@
 .playwriter/
 runs/
 node_modules/
+.output/
+.wxt/
+sources/

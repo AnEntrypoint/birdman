@@ -1,10 +1,13 @@
-(() => {
+import { browser } from 'wxt/browser';
+import { defineUnlistedScript } from 'wxt/utils/define-unlisted-script';
+import { CHANNEL } from '../lib/protocol.js';
+
+export default defineUnlistedScript(() => {
   if (globalThis.birdmanBridge) {
     globalThis.birdmanBridge.wake();
     return;
   }
 
-  const CHANNEL = 'birdman';
   const targetOrigin = window.location.origin === 'null' ? '*' : window.location.origin;
   let port = null;
   let ready = false;
@@ -15,7 +18,7 @@
 
   const open = () => {
     try {
-      port = chrome.runtime.connect({ name: CHANNEL });
+      port = browser.runtime.connect({ name: CHANNEL });
     } catch {
       post('closed');
       return;
@@ -52,4 +55,4 @@
 
   globalThis.birdmanBridge = { wake };
   open();
-})();
+});

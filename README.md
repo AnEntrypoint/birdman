@@ -1,20 +1,43 @@
 # Birdman
 
-A Chrome extension that lets one tab orchestrate every other tab in the browser through the Chrome DevTools Protocol (CDP).
+A browser extension for Chrome and Firefox that lets one tab orchestrate every other tab in the browser through Chrome DevTools Protocol (CDP) messages.
 
-The orchestrator tab speaks plain CDP JSON messages. Browser-level `Target.*` methods are answered by the extension, and session-level messages are forwarded to the attached tab through `chrome.debugger`.
+The orchestrator tab speaks plain CDP JSON. Browser-level `Target.*` methods are answered by the extension in both browsers. Session-level messages differ:
+
+| | Chrome, Edge and other Chromium browsers | Firefox |
+| --- | --- | --- |
+| Backend | `chrome.debugger`: every CDP domain, forwarded untouched | no debugger API exists, so a fixed set of methods is emulated with WebExtension APIs |
+| Session methods | all of CDP | `Runtime.evaluate`, `Page.enable`, `Page.disable`, `Page.navigate`, `Page.reload`, `Page.bringToFront`, `Page.close`, `Page.captureScreenshot`, `Page.getFrameTree` |
+| Session events | all of CDP | `Page.frameNavigated`, `Page.domContentEventFired`, `Page.loadEventFired` after `Page.enable` |
+| Anything else | answered by the browser | error `-32601` naming the emulated set |
+| Target ids | the browser's CDP target ids | `tab-<tabId>` |
+| Child sessions (iframes, workers) | yes, through a session-level `Target.setAutoAttach` | no |
+
+Firefox `Runtime.evaluate` always returns by value and has no object handles. It runs in the page's own world; when the page's Content Security Policy blocks `eval`, it runs in the content script world instead, which sees the same DOM but not the page's JavaScript globals.
+
+## Build
+
+One codebase is built per browser with [WXT](https://wxt.dev).
+
+```sh
+npm install
+npm run build
+```
+
+This writes `.output/chrome-mv3` (Manifest V3, service worker) and `.output/firefox-mv2` (Manifest V2, background page). `npm run zip` packages both for the stores. `npm run dev` and `npm run dev:firefox` start a browser with the extension loaded and reload it on change.
 
 ## Install
 
-1. Open `chrome://extensions`, enable Developer mode, choose **Load unpacked** and pick the `extension/` directory.
-2. Open the page that should orchestrate, and click the Birdman toolbar button on it. The badge shows `ON`.
-3. Click the button again on the same tab to release it; every controlled tab is detached.
+- Chrome: open `chrome://extensions`, enable Developer mode, choose **Load unpacked** and pick `.output/chrome-mv3`.
+- Firefox: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and pick `.output/firefox-mv2/manifest.json`.
+
+Then open the page that should orchestrate and click the Birdman toolbar button on it. The badge shows `ON`. Click the button again on the same tab to release it; every controlled tab is detached.
 
 Only one tab is the orchestrator at a time. The grant follows the tab across reloads and same-origin navigations, and is dropped when the tab closes or navigates to another origin. Every script running in the top frame of the orchestrator page can drive the browser, so grant it only to a page you trust.
 
 ## Use from the orchestrator page
 
-`client/birdman.js` is a dependency-free ES module, so it can be served from your own site or any CDN.
+`client/birdman.js` is a dependency-free ES module, so it can be served from your own site or any CDN. The same client works against both browsers.
 
 ```js
 import { connect } from './client/birdman.js';
@@ -38,11 +61,13 @@ await birdman.close(targetId);
 | `birdman.targets()` / `open(url, options)` / `attach(targetId)` / `close(targetId)` | shorthands over `Target.*` |
 | `birdman.transport()` | a raw string transport (`send`, `onmessage`, `onclose`, `close`) for a CDP library |
 
+`Browser.getVersion` reports `Chrome/<version>` or `Firefox/<version>` in `product`, which tells the page which backend it is talking to.
+
 ## Browser-level methods
 
 `Browser.getVersion`, `Target.getTargets`, `Target.getTargetInfo`, `Target.setDiscoverTargets`, `Target.setAutoAttach`, `Target.createTarget` (`url`, `newWindow`, `background`), `Target.closeTarget`, `Target.activateTarget`, `Target.attachToTarget`, `Target.detachFromTarget`, `Target.getBrowserContexts`.
 
-Targets are the browser's tabs, minus the orchestrator tab. A tab's session id is `birdman-tab-<tabId>`, so it stays valid when the orchestrator page reloads. Sessions for iframes and workers, opened with a session-level `Target.setAutoAttach`, keep their CDP session ids.
+Targets are the browser's tabs, minus the orchestrator tab. A tab's session id is `birdman-tab-<tabId>`, so it stays valid when the orchestrator page reloads.
 
 ## Without the client
 
@@ -55,7 +80,14 @@ window.postMessage({ channel: 'birdman', direction: 'down', kind: 'message', mes
 
 Replies and events arrive as `{ channel: 'birdman', direction: 'up', kind, message }`, where `kind` is `ready`, `message`, `reset` or `closed`.
 
+## Layout
+
+- `entrypoints/background.js` picks the backend at run time: `debugger-backend` when `browser.debugger` exists, `webext-backend` otherwise.
+- `entrypoints/bridge.js` is injected into the orchestrator tab and relays between the page and the background.
+- `lib/orchestrator.js` holds everything both browsers share: the grant, the `Target.*` methods and tab events.
+- `wxt.config.js` holds the manifest and its per-browser differences.
+
 ## Develop
 
 - `npm run demo` serves the repository and prints the URL of a small orchestrator page: `http://127.0.0.1:8787/demo/`, or a free port when 8787 is taken. `PORT` pins the port.
-- `npm run probe` starts a headless Chromium with the extension loaded and drives the whole path end to end. Set `CHROME_PATH` to a Chromium binary.
+- `npm run probe` builds both targets, then drives each end to end in a headless browser. `CHROME_PATH` names a Chromium binary and `FIREFOX_PATH` a Firefox binary.
