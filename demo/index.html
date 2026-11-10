@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Birdman orchestrator</title>
+    <style>
+      body { font: 14px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 60rem; padding: 0 1rem; }
+      form, li { display: flex; gap: 0.5rem; align-items: center; }
+      input { flex: 1; padding: 0.4rem; }
+      ul { list-style: none; padding: 0; }
+      li { border-bottom: 1px solid #ddd; padding: 0.4rem 0; }
+      li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      pre { background: #f4f4f4; max-height: 16rem; overflow: auto; padding: 0.75rem; }
+      img { border: 1px solid #ddd; max-width: 100%; }
+    </style>
+  </head>
+  <body>
+    <h1>Birdman orchestrator</h1>
+    <p id="status">Click the Birdman toolbar button on this tab, then press Connect.</p>
+    <button id="connect">Connect</button>
+    <form id="open">
+      <input id="url" value="https://example.com" />
+      <button>Open tab</button>
+    </form>
+    <ul id="targets"></ul>
+    <pre id="log"></pre>
+    <img id="shot" alt="" hidden />
+    <script type="module">
+      import { connect } from '../client/birdman.js';
+
+      const element = (id) => document.getElementById(id);
+      const sessions = new Map();
+      let birdman = null;
+
+      const log = (line) => {
+        element('log').textContent = `${line}\n${element('log').textContent}`.slice(0, 20000);
+      };
+
+      const sessionOf = async (targetId) => {
+        if (!sessions.has(targetId)) sessions.set(targetId, await birdman.attach(targetId));
+        return sessions.get(targetId);
+      };
+
+      const actions = {
+        title: async (targetId) => {
+          const session = await sessionOf(targetId);
+          const { result } = await session.send('Runtime.evaluate', { expression: 'document.title' });
+          log(`title: ${result.value}`);
+        },
+        shot: async (targetId) => {
+          const session = await sessionOf(targetId);
+          const { data } = await session.send('Page.captureScreenshot', { format: 'png' });
+          element('shot').src = `data:image/png;base64,${data}`;
+          element('shot').hidden = false;
+        },
+        close: (targetId) => birdman.close(targetId),
+      };
+
+      const render = async () => {
+        const items = (await birdman.targets()).map((target) => {
+          const item = document.createElement('li');
+          const label = document.createElement('span');
+          label.textContent = `${target.attached ? '● ' : ''}${target.title || target.url}`;
+          item.append(label);
+          for (const name of Object.keys(actions)) {
+            const button = document.createElement('button');
+            button.textContent = name;
+            button.addEventListener('click', () => actions[name](target.targetId).then(render, (error) => log(error.message)));
+            item.append(button);
+          }
+          return item;
+        });
+        element('targets').replaceChildren(...items);
+      };
+
+      element('connect').addEventListener('click', async () => {
+        try {
+          birdman = await connect();
+          birdman.onStateChange((kind) => {
+            element('status').textContent = `Connection ${kind}`;
+          });
+          birdman.onAny((message) => {
+            log(`${message.sessionId ?? 'browser'} ${message.method}`);
+            if (message.method.startsWith('Target.target')) render();
+          });
+          const { product } = await birdman.send('Browser.getVersion');
+          element('status').textContent = `Connected to ${product}`;
+          await birdman.send('Target.setDiscoverTargets', { discover: true });
+          await render();
+        } catch (error) {
+          element('status').textContent = error.message;
+        }
+      });
+
+      element('open').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        await birdman.open(element('url').value, { background: true }).catch((error) => log(error.message));
+      });
+    </script>
+  </body>
+</html>
