@@ -28,7 +28,10 @@ export async function startServer(root, port = DEFAULT_PORT) {
       response.writeHead(404).end();
     }
   });
-  await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', resolve);
+  });
   return {
     origin: `http://127.0.0.1:${server.address().port}`,
     close: () => {
@@ -40,6 +43,10 @@ export async function startServer(root, port = DEFAULT_PORT) {
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const { origin } = await startServer(root, Number(process.env.PORT ?? DEFAULT_PORT));
+  const requestedPort = process.env.PORT;
+  const { origin } = await startServer(root, Number(requestedPort ?? DEFAULT_PORT)).catch((error) => {
+    if (error.code !== 'EADDRINUSE' || requestedPort !== undefined) throw error;
+    return startServer(root, 0);
+  });
   console.log(`${origin}/demo/`);
 }

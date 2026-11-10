@@ -57,5 +57,5 @@ Replies and events arrive as `{ channel: 'birdman', direction: 'up', kind, messa
 
 ## Develop
 
-- `npm run demo` serves the repository on `http://127.0.0.1:8787/demo/`, a small orchestrator page.
+- `npm run demo` serves the repository and prints the URL of a small orchestrator page: `http://127.0.0.1:8787/demo/`, or a free port when 8787 is taken. `PORT` pins the port.
 - `npm run probe` starts a headless Chromium with the extension loaded and drives the whole path end to end. Set `CHROME_PATH` to a Chromium binary.
