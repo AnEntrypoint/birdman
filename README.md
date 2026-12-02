@@ -15,23 +15,48 @@ The orchestrator tab speaks plain CDP JSON. Browser-level `Target.*` methods are
 
 Firefox `Runtime.evaluate` always returns by value and has no object handles. It runs in the page's own world; when the page's Content Security Policy blocks `eval`, it runs in the content script world instead, which sees the same DOM but not the page's JavaScript globals.
 
-## Build
+## Install
 
-One codebase is built per browser with [WXT](https://wxt.dev).
+Every release attaches two zips to the [latest release](https://github.com/AnEntrypoint/birdman/releases/latest). Download the one for your browser:
+
+| Browser | Download | How to load it |
+| --- | --- | --- |
+| Chrome, Edge, Brave, Opera or any Chromium browser | [birdman-chrome.zip](https://github.com/AnEntrypoint/birdman/releases/latest/download/birdman-chrome.zip) | Load unpacked |
+| Firefox 128 or later | [birdman-firefox.zip](https://github.com/AnEntrypoint/birdman/releases/latest/download/birdman-firefox.zip) | Load Temporary Add-on |
+
+### Chrome and other Chromium browsers
+
+1. Download `birdman-chrome.zip` and unzip it.
+2. Open `chrome://extensions` and turn on **Developer mode** (top right).
+3. Click **Load unpacked** and choose the unzipped folder, the one that contains `manifest.json`.
+4. Pin Birdman to the toolbar from the puzzle-piece menu.
+
+Chrome shows an infobar saying Birdman started debugging the browser on each tab it controls. That is the `debugger` permission at work, not an error.
+
+### Firefox
+
+1. Download `birdman-firefox.zip` and unzip it.
+2. Open `about:debugging#/runtime/this-firefox`.
+3. Click **Load Temporary Add-on** and choose `manifest.json` inside the unzipped folder.
+
+Firefox removes temporary add-ons when it quits, so repeat step 3 each time you start it. A permanent install needs an add-on signed by addons.mozilla.org, which this project does not do yet.
+
+### Build from source
 
 ```sh
+git clone https://github.com/AnEntrypoint/birdman
+cd birdman
 npm install
 npm run build
 ```
 
-This writes `.output/chrome-mv3` (Manifest V3, service worker) and `.output/firefox-mv2` (Manifest V2, background page). `npm run zip` packages both for the stores. `npm run dev` and `npm run dev:firefox` start a browser with the extension loaded and reload it on change.
+This writes `.output/chrome-mv3` and `.output/firefox-mv2`, which you load as above. `npm run dev` and `npm run dev:firefox` start a browser with the extension loaded and reload it on change. `npm run zip` writes the two release zips into `.output/`.
 
-## Install
+### Use it
 
-- Chrome: open `chrome://extensions`, enable Developer mode, choose **Load unpacked** and pick `.output/chrome-mv3`.
-- Firefox: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and pick `.output/firefox-mv2/manifest.json`.
-
-Then open the page that should orchestrate and click the Birdman toolbar button on it. The badge shows `ON`. Click the button again on the same tab to release it; every controlled tab is detached.
+1. Open the page that should orchestrate the browser. `npm run demo` serves a small one.
+2. Click the Birdman toolbar button on that tab. The badge shows `ON`.
+3. Click the button again on the same tab to release it.
 
 Only one tab is the orchestrator at a time. The grant follows the tab across reloads and same-origin navigations, and is dropped when the tab closes or navigates to another origin. Every script running in the top frame of the orchestrator page can drive the browser, so grant it only to a page you trust.
 
@@ -90,4 +115,5 @@ Replies and events arrive as `{ channel: 'birdman', direction: 'up', kind, messa
 ## Develop
 
 - `npm run demo` serves the repository and prints the URL of a small orchestrator page: `http://127.0.0.1:8787/demo/`, or a free port when 8787 is taken. `PORT` pins the port.
+- Release: push a tag `vX.Y.Z` that matches `package.json`. `.github/workflows/release.yml` builds both zips and publishes them as `birdman-chrome.zip` and `birdman-firefox.zip`.
 - `npm run probe` builds both targets, then drives each end to end in a headless browser. `CHROME_PATH` names a Chromium binary and `FIREFOX_PATH` a Firefox binary.

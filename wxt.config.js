@@ -25,4 +25,7 @@ export default defineConfig({
     action: { default_title: 'Toggle this tab as the Birdman orchestrator' },
     ...browserSpecificManifest[browser === 'firefox' ? 'firefox' : 'chromium'],
   }),
+  zip: {
+    excludeSources: ['runs/**', 'sources/**', '.playwriter/**', '.output/**', '.wxt/**'],
+  },
 });
