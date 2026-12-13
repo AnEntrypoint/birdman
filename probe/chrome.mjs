@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../tools/serve.mjs';
 import { firstOrchestration, secondOrchestration, sharedChecks } from './orchestrations.mjs';
+import { actionChecks, thirdOrchestration } from './actions.mjs';
 import { Cdp, createChecklist, waitFor } from './remote.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -46,6 +47,8 @@ try {
   const demoUrl = `${server.origin}/demo/`;
   const { targetId: orchestratorId } = await browser.send('Target.createTarget', { url: demoUrl });
   const orchestratorSession = await browser.attach(orchestratorId);
+  const pageCount = async () => (await browser.send('Target.getTargets')).targetInfos.filter((target) => target.type === 'page').length;
+  const baselinePages = await pageCount();
   const pageLoaded = () =>
     waitFor('orchestrator page', () =>
       browser.evaluate(orchestratorSession, 'document.readyState === "complete" && location.pathname === "/demo/"'),
@@ -82,10 +85,14 @@ try {
   check('Browser.getVersion names Chrome', /^Chrome\//.test(first.product), first.product);
   check('raw CDP passes through the debugger', first.domDocumentCode === null, first.domDocumentCode);
   sharedChecks(check, server.origin, first, second);
+  const third = JSON.parse(await browser.evaluate(orchestratorSession, `(${thirdOrchestration})(${JSON.stringify(server.origin)}, ${JSON.stringify(first)})`));
+  actionChecks(check, first, third);
 
   await clickToolbarButton();
   const released = await storedState((state) => state.orchestratorTabId === null);
   check('release detaches every tab', released.attachedTabIds.length === 0, released.attachedTabIds);
+  const closedPages = await waitFor('opened tabs closed', async () => (await pageCount()) === baselinePages && baselinePages).catch(() => pageCount());
+  check('release closes every tab the orchestrator opened', closedPages === baselinePages, { baselinePages, closedPages });
   const states = await waitFor('closed state', () =>
     browser.evaluate(orchestratorSession, 'window.probeStates.includes("closed") && window.probeStates.join(",")'),
   );

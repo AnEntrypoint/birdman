@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8" /><title>birdman form</title></head>
+  <body>
+    <form id="form" action="form.html" method="get">
+      <input id="name" name="name" autocomplete="off" />
+      <button type="submit">Go</button>
+    </form>
+    <button id="count" type="button">0</button>
+    <script>
+      document.getElementById('count').addEventListener('click', (event) => {
+        event.target.textContent = String(Number(event.target.textContent) + 1);
+      });
+    </script>
+  </body>
+</html>

@@ -83,10 +83,26 @@ await birdman.close(targetId);
 | `birdman.send(method, params, sessionId)` | the CDP result, or a `BirdmanError` with the CDP `code` |
 | `birdman.on(method, listener, sessionId)` / `onAny(listener)` | an unsubscribe function |
 | `birdman.onStateChange(listener)` | `ready`, `reset` (the link dropped and is reopening) or `closed` (the grant was released) |
-| `birdman.targets()` / `open(url, options)` / `attach(targetId)` / `close(targetId)` | shorthands over `Target.*` |
+| `birdman.targets()` / `open(url, options)` / `close(targetId)` | shorthands over `Target.*` |
+| `birdman.find({ title, url })` | the targets whose title or URL matches; a string matches as a substring, a `RegExp` by `test` |
+| `birdman.attach(targetId or matcher)` | a session for a target id, or for the first tab that `find` matches; throws when none matches |
+| `session.evaluate(expression or function, ...args)` | the page's value; an exception becomes a `BirdmanError` |
+| `session.type(selector, text)`, `session.click(selector)`, `session.submit(selector, { confirm, timeoutMs })` | page actions, described below |
 | `birdman.transport()` | a raw string transport (`send`, `onmessage`, `onclose`, `close`) for a CDP library |
 
 `Browser.getVersion` reports `Chrome/<version>` or `Firefox/<version>` in `product`, which tells the page which backend it is talking to.
+
+## Page actions
+
+`type`, `click` and `submit` act on the first element that matches a CSS selector. In Chrome they send trusted input through `Input.*`. Where the browser has no `Input` domain (Firefox), they fall back to a call in the page and report it as `method: 'script'`. Each action checks its effect before it returns:
+
+- `type` reads the field back and throws when its value differs from the text.
+- `click` throws when no element matches.
+- `submit` requests the form's submit and waits for the page to navigate, or for `confirm`, a JavaScript expression that must become truthy in the page. It throws when no submit event fires (validation may have stopped it) or when neither confirmation arrives within `timeoutMs` (10 seconds by default). Without `confirm`, a submit that stays on the same page is not confirmed.
+
+## Tab lifecycle
+
+A tab that the orchestrator opens with `Target.createTarget` belongs to the grant. Releasing the grant (clicking the toolbar button again, navigating the orchestrator off its origin, or closing the orchestrator tab) closes every such tab that is still open. A tab closed with `Target.closeTarget` is not closed again. Tabs that the orchestrator only attaches to are detached and left open.
 
 ## Browser-level methods
 

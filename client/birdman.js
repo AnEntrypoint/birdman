@@ -1,6 +1,10 @@
 const CHANNEL = 'birdman';
 const HELLO_INTERVAL_MS = 200;
 const DEFAULT_CONNECT_TIMEOUT_MS = 5000;
+const DEFAULT_ACTION_TIMEOUT_MS = 10000;
+const POLL_INTERVAL_MS = 100;
+const ERROR_SERVER = -32000;
+const ERROR_METHOD_NOT_FOUND = -32601;
 
 export class BirdmanError extends Error {
   constructor({ code, message }) {
@@ -8,6 +12,77 @@ export class BirdmanError extends Error {
     this.name = 'BirdmanError';
     this.code = code;
   }
+}
+
+const failure = (message) => new BirdmanError({ code: ERROR_SERVER, message });
+const noElement = (selector) => failure(`No element matches ${selector}`);
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const isMissingMethod = (error) => error.code === ERROR_METHOD_NOT_FOUND;
+const matches = (value, pattern) => (pattern instanceof RegExp ? pattern.test(value) : String(value).includes(pattern));
+
+export const matchesTarget = (target, { title, url } = {}) =>
+  (title === undefined || matches(target.title, title)) && (url === undefined || matches(target.url, url));
+
+function pageLocate(selector) {
+  const element = document.querySelector(selector);
+  if (!element) return null;
+  element.scrollIntoView({ block: 'center', inline: 'center' });
+  const box = element.getBoundingClientRect();
+  return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+}
+
+function pageSelectText(selector) {
+  const element = document.querySelector(selector);
+  if (!element) return false;
+  element.focus();
+  if (element.isContentEditable) getSelection().selectAllChildren(element);
+  else if (typeof element.select === 'function') element.select();
+  return true;
+}
+
+function pageSetText(selector, text) {
+  const element = document.querySelector(selector);
+  if (!element) return false;
+  element.focus();
+  if (element.isContentEditable) {
+    element.textContent = text;
+  } else {
+    const prototype = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, 'value').set.call(element, text);
+  }
+  element.dispatchEvent(new Event('input', { bubbles: true }));
+  element.dispatchEvent(new Event('change', { bubbles: true }));
+  return true;
+}
+
+function pageReadText(selector) {
+  const element = document.querySelector(selector);
+  if (!element) return null;
+  return element.isContentEditable ? element.textContent : element.value;
+}
+
+function pageClick(selector) {
+  const element = document.querySelector(selector);
+  if (!element) return false;
+  element.click();
+  return true;
+}
+
+function pageStartSubmit(selector) {
+  const element = document.querySelector(selector);
+  if (!element) return null;
+  const form = element.closest('form');
+  if (!form) return { form: false };
+  const token = `${Date.now()}-${Math.random()}`;
+  form.addEventListener('submit', () => {
+    globalThis.birdmanSubmitToken = token;
+  }, { once: true });
+  form.requestSubmit();
+  return { form: true, token, href: location.href };
+}
+
+function pageSubmitState(token, href) {
+  return { submitted: globalThis.birdmanSubmitToken === token, navigated: location.href !== href };
 }
 
 export class BirdmanSession {
@@ -26,6 +101,63 @@ export class BirdmanSession {
 
   detach() {
     return this.client.send('Target.detachFromTarget', { sessionId: this.sessionId });
+  }
+
+  evaluate(expression, ...args) {
+    const source = typeof expression === 'function' ? `(${expression})(${args.map((arg) => JSON.stringify(arg)).join(', ')})` : expression;
+    return this.send('Runtime.evaluate', { expression: source, returnByValue: true, awaitPromise: true }).then(({ result, exceptionDetails }) => {
+      if (exceptionDetails) throw failure(exceptionDetails.exception?.description ?? exceptionDetails.text);
+      return result.value;
+    });
+  }
+
+  async #attempt(method, params) {
+    try {
+      await this.send(method, params);
+      return true;
+    } catch (error) {
+      if (isMissingMethod(error)) return false;
+      throw error;
+    }
+  }
+
+  async type(selector, text) {
+    if (!(await this.evaluate(pageSelectText, selector))) throw noElement(selector);
+    const inserted = await this.#attempt('Input.insertText', { text });
+    if (!inserted) await this.evaluate(pageSetText, selector, text);
+    const value = await this.evaluate(pageReadText, selector);
+    if (value !== text) throw failure(`${selector} reads back ${JSON.stringify(value)} after typing ${JSON.stringify(text)}`);
+    return { method: inserted ? 'input' : 'script' };
+  }
+
+  async click(selector) {
+    const point = await this.evaluate(pageLocate, selector);
+    if (!point) throw noElement(selector);
+    const pointer = { x: point.x, y: point.y, button: 'left', clickCount: 1 };
+    if (!(await this.#attempt('Input.dispatchMouseEvent', { type: 'mouseMoved', ...pointer }))) {
+      if (!(await this.evaluate(pageClick, selector))) throw noElement(selector);
+      return { method: 'script' };
+    }
+    await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...pointer });
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...pointer });
+    return { method: 'input' };
+  }
+
+  async submit(selector, { confirm, timeoutMs = DEFAULT_ACTION_TIMEOUT_MS } = {}) {
+    const started = await this.evaluate(pageStartSubmit, selector);
+    if (!started) throw noElement(selector);
+    if (!started.form) throw failure(`${selector} is not inside a form`);
+    const deadline = Date.now() + timeoutMs;
+    let last = null;
+    for (;;) {
+      last = await this.evaluate(pageSubmitState, started.token, started.href).catch(() => null);
+      if (last?.navigated) return { navigated: true, confirmed: true };
+      if (confirm !== undefined && (await this.evaluate(confirm).catch(() => false))) return { navigated: false, confirmed: true };
+      if (Date.now() >= deadline) break;
+      await delay(POLL_INTERVAL_MS);
+    }
+    if (last && !last.submitted) throw failure(`The form of ${selector} did not submit; validation may have stopped it`);
+    throw failure(`Submit of ${selector} was not confirmed within ${timeoutMs} ms`);
   }
 }
 
@@ -76,7 +208,7 @@ export class Birdman {
   #failPending(reason) {
     const pending = [...this.#pending.values()];
     this.#pending.clear();
-    for (const { reject } of pending) reject(new BirdmanError({ code: -32000, message: reason }));
+    for (const { reject } of pending) reject(failure(reason));
   }
 
   whenReady(timeoutMs = DEFAULT_CONNECT_TIMEOUT_MS) {
@@ -96,10 +228,7 @@ export class Birdman {
         () =>
           settle(() =>
             reject(
-              new BirdmanError({
-                code: -32000,
-                message: 'The Birdman extension did not answer. Click its toolbar button on this tab.',
-              }),
+              failure('The Birdman extension did not answer. Click its toolbar button on this tab.'),
             ),
           ),
         timeoutMs,
@@ -109,7 +238,7 @@ export class Birdman {
   }
 
   send(method, params = {}, sessionId) {
-    if (!this.ready) return Promise.reject(new BirdmanError({ code: -32000, message: 'Birdman is not connected' }));
+    if (!this.ready) return Promise.reject(failure('Birdman is not connected'));
     const id = `birdman-${(this.#sequence += 1)}`;
     return new Promise((resolve, reject) => {
       this.#pending.set(id, { resolve, reject });
@@ -143,13 +272,24 @@ export class Birdman {
     return (await this.send('Target.getTargets')).targetInfos;
   }
 
+  async find(matcher = {}) {
+    return (await this.targets()).filter((target) => matchesTarget(target, matcher));
+  }
+
   async open(url, options = {}) {
     return (await this.send('Target.createTarget', { url, ...options })).targetId;
   }
 
-  async attach(targetId) {
+  async attach(target) {
+    const targetId = typeof target === 'string' ? target : await this.#firstMatch(target);
     const { sessionId } = await this.send('Target.attachToTarget', { targetId, flatten: true });
     return this.session(sessionId);
+  }
+
+  async #firstMatch(matcher) {
+    const [found] = await this.find(matcher);
+    if (!found) throw failure(`No tab matches ${JSON.stringify(matcher)}`);
+    return found.targetId;
   }
 
   close(targetId) {

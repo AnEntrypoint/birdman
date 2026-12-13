@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../tools/serve.mjs';
 import { firstOrchestration, secondOrchestration, sharedChecks } from './orchestrations.mjs';
+import { actionChecks, thirdOrchestration } from './actions.mjs';
 import { Bidi, createChecklist, waitFor } from './remote.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -47,6 +48,8 @@ try {
   const demoUrl = `${server.origin}/demo/`;
   const { context: orchestrator } = await browser.send('browsingContext.create', { type: 'tab' });
   await browser.send('browsingContext.navigate', { context: orchestrator, url: demoUrl, wait: 'complete' });
+  const pageCount = async () => (await browser.send('browsingContext.getTree', {})).contexts.length;
+  const baselinePages = await pageCount();
   const { contexts: windows } = await browser.send('browsingContext.getTree', { 'moz:scope': 'chrome' });
   const clickToolbarButton = () =>
     browser.evaluate(
@@ -73,12 +76,16 @@ try {
     first.strictPageHasContentScriptGlobals,
   );
   sharedChecks(check, server.origin, first, second);
+  const third = JSON.parse(await browser.evaluate(orchestrator, `(${thirdOrchestration})(${JSON.stringify(server.origin)}, ${JSON.stringify(first)})`));
+  actionChecks(check, first, third);
 
   await clickToolbarButton();
   const states = await waitFor('closed state', () =>
     browser.evaluate(orchestrator, 'window.probeStates.includes("closed") && window.probeStates.join(",")'),
   );
   check('client observes the release', states.endsWith('closed'), states);
+  const closedPages = await waitFor('opened tabs closed', async () => (await pageCount()) === baselinePages && baselinePages).catch(() => pageCount());
+  check('release closes every tab the orchestrator opened', closedPages === baselinePages, { baselinePages, closedPages });
 } catch (error) {
   check('probe ran to completion', false, error.message);
 } finally {
