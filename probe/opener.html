@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8" /><title>pending</title></head>
+  <body>
+    <script type="module">
+      import { connect } from '../client/birdman.js';
+      const birdman = await connect({ timeoutMs: 30000 });
+      const childId = await birdman.open(`${location.origin}/probe/orchestrator.html`, { background: true });
+      document.title = `OPENER ${childId}`;
+    </script>
+  </body>
+</html>

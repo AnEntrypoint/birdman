@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Birdman options</title>
+    <style>
+      body { font: 14px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 40rem; padding: 0 1rem; }
+      textarea { width: 100%; height: 12rem; font: inherit; }
+    </style>
+  </head>
+  <body>
+    <h1>Birdman options</h1>
+    <p>
+      A tab on a listed site becomes the orchestrator by itself when no orchestrator is active. When the active tab
+      closes, an open tab on a listed site takes over. Every script on a listed site can drive the browser, so list only
+      sites you trust.
+    </p>
+    <label for="origins">Sites, one per line, for example https://example.com</label>
+    <textarea id="origins"></textarea>
+    <p><button id="save">Save</button> <span id="status"></span></p>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

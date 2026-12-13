@@ -5,6 +5,8 @@ const DEFAULT_ACTION_TIMEOUT_MS = 10000;
 const POLL_INTERVAL_MS = 100;
 const ERROR_SERVER = -32000;
 const ERROR_METHOD_NOT_FOUND = -32601;
+export const NOT_ACTIVE = -32010;
+export const NOT_INSTALLED = -32011;
 
 export class BirdmanError extends Error {
   constructor({ code, message }) {
@@ -167,6 +169,7 @@ export class Birdman {
   #messageListeners = new Set();
   #stateListeners = new Set();
   #transports = new Set();
+  #installed = false;
   #targetOrigin = window.location.origin === 'null' ? '*' : window.location.origin;
 
   ready = false;
@@ -183,6 +186,8 @@ export class Birdman {
     if (event.source !== window) return;
     const data = event.data;
     if (data?.channel !== CHANNEL || data.direction !== 'up') return;
+    this.#installed = true;
+    if (data.kind === 'idle') return;
     if (data.kind === 'message') {
       this.#route(data.message);
       return;
@@ -211,6 +216,19 @@ export class Birdman {
     for (const { reject } of pending) reject(failure(reason));
   }
 
+  #unreachable() {
+    if (this.#installed) {
+      return new BirdmanError({
+        code: NOT_ACTIVE,
+        message: "Birdman is installed but not active on this tab: activate Birdman on this tab by clicking its toolbar button here, or list this site under Birdman's options so it activates by itself.",
+      });
+    }
+    return new BirdmanError({
+      code: NOT_INSTALLED,
+      message: 'Birdman did not answer on this page. Install or enable Birdman, then reload this page.',
+    });
+  }
+
   whenReady(timeoutMs = DEFAULT_CONNECT_TIMEOUT_MS) {
     if (this.ready) return Promise.resolve(this);
     return new Promise((resolve, reject) => {
@@ -228,7 +246,7 @@ export class Birdman {
         () =>
           settle(() =>
             reject(
-              failure('The Birdman extension did not answer. Click its toolbar button on this tab.'),
+              this.#unreachable(),
             ),
           ),
         timeoutMs,

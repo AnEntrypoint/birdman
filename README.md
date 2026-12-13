@@ -58,6 +58,8 @@ This writes `.output/chrome-mv3` and `.output/firefox-mv2`, which you load as ab
 2. Click the Birdman toolbar button on that tab. The badge shows `ON`.
 3. Click the button again on the same tab to release it.
 
+A page that Birdman is not active on answers `connect()` with error `-32010` ("activate Birdman on this tab"). A page with no Birdman at all gets `-32011`. To skip step 2 for a site you trust, list it under Birdman's options: a tab on a listed site becomes the orchestrator by itself when none is active, and when the orchestrator tab closes, an open listed tab takes over.
+
 Only one tab is the orchestrator at a time. The grant follows the tab across reloads and same-origin navigations, and is dropped when the tab closes or navigates to another origin. Every script running in the top frame of the orchestrator page can drive the browser, so grant it only to a page you trust.
 
 ## Use from the orchestrator page
@@ -102,7 +104,7 @@ await birdman.close(targetId);
 
 ## Tab lifecycle
 
-A tab that the orchestrator opens with `Target.createTarget` belongs to the grant. Releasing the grant (clicking the toolbar button again, navigating the orchestrator off its origin, or closing the orchestrator tab) closes every such tab that is still open. A tab closed with `Target.closeTarget` is not closed again. Tabs that the orchestrator only attaches to are detached and left open.
+A tab that the orchestrator opens with `Target.createTarget` belongs to the grant. Releasing the grant (clicking the toolbar button again, navigating the orchestrator off its origin, or closing the orchestrator tab) closes every such tab that is still open. A tab closed with `Target.closeTarget` is not closed again. Tabs that the orchestrator only attaches to are detached and left open. Clicking the toolbar button on a tab that the grant opened keeps that tab: it becomes the orchestrator, and only the other tabs close.
 
 ## Browser-level methods
 
@@ -125,6 +127,8 @@ Replies and events arrive as `{ channel: 'birdman', direction: 'up', kind, messa
 
 - `entrypoints/background.js` picks the backend at run time: `debugger-backend` when `browser.debugger` exists, `webext-backend` otherwise.
 - `entrypoints/bridge.js` is injected into the orchestrator tab and relays between the page and the background.
+- `entrypoints/presence.content.js` runs on every page and answers the client's hello with `idle`, so a page can tell "not active here" from "no Birdman".
+- `entrypoints/options/` is the options page that lists the sites allowed to activate by themselves (`storage.local`, key `allowedOrigins`).
 - `lib/orchestrator.js` holds everything both browsers share: the grant, the `Target.*` methods and tab events.
 - `wxt.config.js` holds the manifest and its per-browser differences.
 

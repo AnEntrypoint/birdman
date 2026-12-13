@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8" /><title>pending</title></head>
+  <body>
+    <script type="module">
+      import { connect } from './fixtures/birdman-0.2.1-client.js';
+      const birdman = await connect({ timeoutMs: 30000 });
+      const { product } = await birdman.send('Browser.getVersion');
+      const id = await birdman.open('about:blank', { background: true });
+      await birdman.close(id);
+      const closed = !(await birdman.targets()).some((target) => target.targetId === id);
+      document.title = `PREV ${JSON.stringify({ product, closed })}`;
+    </script>
+  </body>
+</html>

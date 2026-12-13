@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8" /><title>pending</title></head>
+  <body>
+    <script type="module">
+      import { connect } from '../client/birdman.js';
+      const timeoutMs = Number(new URLSearchParams(location.search).get('timeout') ?? 12000);
+      try {
+        const birdman = await connect({ timeoutMs });
+        const { product } = await birdman.send('Browser.getVersion');
+        document.title = `CONNECTED ${JSON.stringify({ product })}`;
+      } catch (error) {
+        document.title = `FAILED ${JSON.stringify({ code: error.code, message: error.message })}`;
+      }
+    </script>
+  </body>
+</html>

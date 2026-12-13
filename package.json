@@ -1,6 +1,6 @@
 {
   "name": "birdman",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "Browser extension that lets one tab orchestrate the rest of the browser through the Chrome DevTools Protocol.",
@@ -12,7 +12,9 @@
     "demo": "node tools/serve.mjs",
     "probe:chrome": "node probe/chrome.mjs",
     "probe:firefox": "node probe/firefox.mjs",
-    "probe": "npm run build && npm run probe:chrome && npm run probe:firefox",
+    "probe:regressions": "node probe/regressions.mjs",
+    "probe:activation": "node probe/activation.mjs",
+    "probe": "npm run build && npm run probe:chrome && npm run probe:firefox && npm run probe:regressions && npm run probe:activation",
     "postinstall": "wxt prepare"
   },
   "devDependencies": {
