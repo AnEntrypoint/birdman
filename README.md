@@ -62,7 +62,7 @@ Only one tab is the orchestrator at a time. The grant follows the tab across rel
 
 ## Use from the orchestrator page
 
-`client/birdman.js` is a dependency-free ES module, so it can be served from your own site or any CDN. The same client works against both browsers.
+`client/birdman.js` is a dependency-free ES module, so it can be served from your own site or any CDN. The same client works against both browsers. Every release attaches it as `birdman-client.js`, so a site can vendor the latest client from `https://github.com/AnEntrypoint/birdman/releases/latest/download/birdman-client.js`.
 
 ```js
 import { connect } from './client/birdman.js';
@@ -115,5 +115,5 @@ Replies and events arrive as `{ channel: 'birdman', direction: 'up', kind, messa
 ## Develop
 
 - `npm run demo` serves the repository and prints the URL of a small orchestrator page: `http://127.0.0.1:8787/demo/`, or a free port when 8787 is taken. `PORT` pins the port.
-- Release: push a tag `vX.Y.Z` that matches `package.json`. `.github/workflows/release.yml` builds both zips and publishes them as `birdman-chrome.zip` and `birdman-firefox.zip`.
+- Release: push a tag `vX.Y.Z` that matches `package.json`. `.github/workflows/release.yml` builds both zips and publishes them as `birdman-chrome.zip` and `birdman-firefox.zip`, and the client alone as `birdman-client.js`.
 - `npm run probe` builds both targets, then drives each end to end in a headless browser. `CHROME_PATH` names a Chromium binary and `FIREFOX_PATH` a Firefox binary.

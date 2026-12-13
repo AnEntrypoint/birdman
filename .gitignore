@@ -1,5 +1,6 @@
 .playwriter/
 runs/
+.gm/
 node_modules/
 .output/
 .wxt/

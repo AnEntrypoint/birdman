@@ -1,6 +1,6 @@
 {
   "name": "birdman",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "Browser extension that lets one tab orchestrate the rest of the browser through the Chrome DevTools Protocol.",
