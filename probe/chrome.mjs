@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { startServer } from '../tools/serve.mjs';
 import { firstOrchestration, secondOrchestration, sharedChecks } from './orchestrations.mjs';
 import { actionChecks, thirdOrchestration } from './actions.mjs';
+import { eventChecks, eventOrchestration } from './events.mjs';
 import { Cdp, createChecklist, waitFor } from './remote.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -87,6 +88,7 @@ try {
   sharedChecks(check, server.origin, first, second);
   const third = JSON.parse(await browser.evaluate(orchestratorSession, `(${thirdOrchestration})(${JSON.stringify(server.origin)}, ${JSON.stringify(first)})`));
   actionChecks(check, first, third);
+  eventChecks(check, JSON.parse(await browser.evaluate(orchestratorSession, `(${eventOrchestration})(${JSON.stringify(server.origin)})`)));
 
   await clickToolbarButton();
   const released = await storedState((state) => state.orchestratorTabId === null);

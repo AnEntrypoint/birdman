@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { startServer } from '../tools/serve.mjs';
 import { firstOrchestration, secondOrchestration, sharedChecks } from './orchestrations.mjs';
 import { actionChecks, thirdOrchestration } from './actions.mjs';
+import { eventChecks, eventOrchestration } from './events.mjs';
 import { Bidi, createChecklist, waitFor } from './remote.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -78,6 +79,7 @@ try {
   sharedChecks(check, server.origin, first, second);
   const third = JSON.parse(await browser.evaluate(orchestrator, `(${thirdOrchestration})(${JSON.stringify(server.origin)}, ${JSON.stringify(first)})`));
   actionChecks(check, first, third);
+  eventChecks(check, JSON.parse(await browser.evaluate(orchestrator, `(${eventOrchestration})(${JSON.stringify(server.origin)})`)));
 
   await clickToolbarButton();
   const states = await waitFor('closed state', () =>

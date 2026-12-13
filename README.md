@@ -106,6 +106,10 @@ await birdman.close(targetId);
 
 A tab that the orchestrator opens with `Target.createTarget` belongs to the grant. Releasing the grant (clicking the toolbar button again, navigating the orchestrator off its origin, or closing the orchestrator tab) closes every such tab that is still open. A tab closed with `Target.closeTarget` is not closed again. Tabs that the orchestrator only attaches to are detached and left open. Clicking the toolbar button on a tab that the grant opened keeps that tab: it becomes the orchestrator, and only the other tabs close.
 
+## Events for attached tabs
+
+Attaching to a tab turns on its page events for the orchestrator, so the client does not need `Page.enable`: `Page.frameNavigated`, `Page.domContentEventFired` and `Page.loadEventFired` arrive with that tab's session id. Each attached tab's title or URL changes arrive as `Target.targetInfoChanged`, and closing an attached tab sends `Target.targetDestroyed`. These two events reach the client whether or not `Target.setDiscoverTargets` is on, and a tab that was attached during a grant still sends `Target.targetDestroyed` after the client detached it. Page events stop when the client sends `Page.disable`.
+
 ## Browser-level methods
 
 `Browser.getVersion`, `Target.getTargets`, `Target.getTargetInfo`, `Target.setDiscoverTargets`, `Target.setAutoAttach`, `Target.createTarget` (`url`, `newWindow`, `background`), `Target.closeTarget`, `Target.activateTarget`, `Target.attachToTarget`, `Target.detachFromTarget`, `Target.getBrowserContexts`.
