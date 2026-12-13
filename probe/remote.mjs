@@ -63,6 +63,16 @@ export class Cdp extends JsonSocket {
     return (await this.send('Target.attachToTarget', { targetId, flatten: true })).sessionId;
   }
 
+  async extensionWorker(name) {
+    const { targetInfos } = await this.send('Target.getTargets');
+    for (const target of targetInfos.filter((info) => info.type === 'service_worker' && info.url.startsWith('chrome-extension://'))) {
+      const sessionId = await this.attach(target.targetId);
+      if ((await this.evaluate(sessionId, 'chrome.runtime.getManifest().name')) === name) return sessionId;
+      await this.send('Target.detachFromTarget', { sessionId });
+    }
+    return null;
+  }
+
   async evaluate(sessionId, expression) {
     const { result, exceptionDetails } = await this.send(
       'Runtime.evaluate',

@@ -15,6 +15,7 @@ export async function eventOrchestration(origin) {
   const targetId = await birdman.open(`${origin}/probe/target.html`, { background: true });
   const session = await birdman.attach(targetId);
   await until((message) => message.method === 'Target.attachedToTarget' && message.params.targetInfo.targetId === targetId);
+  for (let attempt = 0; attempt < 150 && (await session.evaluate('document.readyState')) !== 'complete'; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 100));
   await session.evaluate('document.title = "events title"; true');
   await new Promise((resolve) => setTimeout(resolve, 1500));
   const titleAfterWait = (await birdman.targets()).find((target) => target.targetId === targetId)?.title;

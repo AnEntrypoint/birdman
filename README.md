@@ -8,7 +8,7 @@ The orchestrator tab speaks plain CDP JSON. Browser-level `Target.*` methods are
 | --- | --- | --- |
 | Backend | `chrome.debugger`: every CDP domain, forwarded untouched | no debugger API exists, so a fixed set of methods is emulated with WebExtension APIs |
 | Session methods | all of CDP | `Runtime.evaluate`, `Page.enable`, `Page.disable`, `Page.navigate`, `Page.reload`, `Page.bringToFront`, `Page.close`, `Page.captureScreenshot`, `Page.getFrameTree` |
-| Session events | all of CDP | `Page.frameNavigated`, `Page.domContentEventFired`, `Page.loadEventFired` after `Page.enable` |
+| Session events | all of CDP; attaching turns on `Page.enable` | `Page.frameNavigated`, `Page.domContentEventFired`, `Page.loadEventFired`, on from attaching until `Page.disable` |
 | Anything else | answered by the browser | error `-32601` naming the emulated set |
 | Target ids | the browser's CDP target ids | `tab-<tabId>` |
 | Child sessions (iframes, workers) | yes, through a session-level `Target.setAutoAttach` | no |
@@ -108,7 +108,7 @@ A tab that the orchestrator opens with `Target.createTarget` belongs to the gran
 
 ## Events for attached tabs
 
-Attaching to a tab turns on its page events for the orchestrator, so the client does not need `Page.enable`: `Page.frameNavigated`, `Page.domContentEventFired` and `Page.loadEventFired` arrive with that tab's session id. Each attached tab's title or URL changes arrive as `Target.targetInfoChanged`, and closing an attached tab sends `Target.targetDestroyed`. These two events reach the client whether or not `Target.setDiscoverTargets` is on, and a tab that was attached during a grant still sends `Target.targetDestroyed` after the client detached it. Page events stop when the client sends `Page.disable`.
+Attaching to a tab turns on its page events for the orchestrator, so the client does not need `Page.enable`: `Page.frameNavigated`, `Page.domContentEventFired` and `Page.loadEventFired` arrive with that tab's session id. Each attached tab's title or URL changes arrive as `Target.targetInfoChanged`, and closing an attached tab sends `Target.targetDestroyed`. These two events reach the client whether or not `Target.setDiscoverTargets` is on, and a tab that was attached during a grant still sends `Target.targetDestroyed` after the client detached it. Page events stop when the client sends `Page.disable`. Chrome and Firefox send the same events; Firefox's page events come from `webNavigation`, its target events from `tabs.onUpdated` and `tabs.onRemoved`.
 
 ## Browser-level methods
 
