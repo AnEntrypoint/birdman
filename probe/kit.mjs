@@ -20,12 +20,12 @@ const freePort = async () => {
 
 const drivers = {
   chrome: {
-    spawnArgs: (profile) => {
+    spawnArgs: (profile, { headed }) => {
       const extensionPath = process.env.EXTENSION_PATH ?? path.join(root, '.output', 'chrome-mv3');
       return [
         process.env.CHROME_PATH ?? 'chromium',
         [
-          '--headless=new',
+          ...(headed ? [] : ['--headless=new']),
           '--no-sandbox',
           '--disable-gpu',
           '--no-first-run',
@@ -86,11 +86,11 @@ const drivers = {
   },
 };
 
-export async function probe(tag, body, { browser: kind = 'chrome', servers = 1 } = {}) {
+export async function probe(tag, body, { browser: kind = 'chrome', servers = 1, headed = false } = {}) {
   const driver = drivers[kind];
   const started = await Promise.all(Array.from({ length: servers }, () => startServer(root, 0)));
   const profile = await mkdtemp(path.join(tmpdir(), `birdman-${tag}-`));
-  const [command, args, env] = await driver.spawnArgs(profile);
+  const [command, args, env] = await driver.spawnArgs(profile, { headed });
   const debugPort = args.includes('--remote-debugging-port') ? args[args.indexOf('--remote-debugging-port') + 1] : null;
   const child = spawn(command, args, { stdio: 'ignore', detached: true, env });
   const { check, report } = createChecklist();

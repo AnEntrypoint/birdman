@@ -5,6 +5,8 @@ const DEFAULT_CONNECT_TIMEOUT_MS = 5000;
 const DEFAULT_ACTION_TIMEOUT_MS = 10000;
 const POLL_INTERVAL_MS = 100;
 const ACTIVATE_TIMEOUT_MS = 3000;
+const FRAME_TIMEOUT_MS = 1000;
+const DELIVERY_TIMEOUT_MS = 1000;
 const ERROR_SERVER = -32000;
 const ERROR_METHOD_NOT_FOUND = -32601;
 export const NOT_ACTIVE = -32010;
@@ -73,6 +75,29 @@ function pageClick(selector) {
   if (!element) return false;
   element.click();
   return true;
+}
+
+function pageNextFrame(timeoutMs) {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => resolve(true));
+    setTimeout(() => resolve(false), timeoutMs);
+  });
+}
+
+function pageArmClickCount() {
+  if (!globalThis.birdmanClicks) {
+    const state = { count: 0 };
+    globalThis.birdmanClicks = state;
+    addEventListener('click', (event) => {
+      if (event.isTrusted) state.count += 1;
+    }, true);
+  }
+  return globalThis.birdmanClicks.count;
+}
+
+function pageClickDelivered(baseline) {
+  const state = globalThis.birdmanClicks;
+  return !state || state.count > baseline;
 }
 
 function pageStartSubmit(selector) {
@@ -158,7 +183,18 @@ export class BirdmanSession {
       if (Date.now() >= deadline) throw failure('The tab is in the background and could not be brought to the front, so input would not reach it');
       await delay(POLL_INTERVAL_MS);
     }
+    if (!(await this.evaluate(pageNextFrame, FRAME_TIMEOUT_MS))) {
+      throw failure('The tab was brought to the front but drew no frame, so input would not reach it');
+    }
     return true;
+  }
+
+  async #confirmClick(baseline) {
+    const deadline = Date.now() + DELIVERY_TIMEOUT_MS;
+    while (!(await this.evaluate(pageClickDelivered, baseline).catch(() => true))) {
+      if (Date.now() >= deadline) throw failure('The click was sent to the tab but the page received no click event');
+      await delay(POLL_INTERVAL_MS);
+    }
   }
 
   async click(selector) {
@@ -170,8 +206,10 @@ export class BirdmanSession {
       if (!(await this.evaluate(pageClick, selector))) throw noElement(selector);
       return { method: 'script', activated };
     }
+    const baseline = await this.evaluate(pageArmClickCount);
     await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...pointer });
     await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...pointer });
+    await this.#confirmClick(baseline);
     return { method: 'input', activated };
   }
 
