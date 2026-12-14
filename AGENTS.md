@@ -1,5 +1,6 @@
 # Birdman notes
 
+- Design constraint: Buildless to iterate, built to distribute: source runs as written under plain `node` or the browser (no transpile, bundle or generate step between an edit and a run), while every distributed artifact (Pages site, package, binary) is produced by a separate CI build that bundles, tree-shakes, minifies and precompresses it, and no checkout ever needs that build to run.
 - Probes: `CHROME_PATH=/data/cache/bin/chromium npm run probe` (Chrome for Testing 158.0.8127.88: 35 checks, Firefox 162.0: 35 checks, 2026-12-13; `npm run probe:activation` 6 checks, `npm run probe:regressions` 4). Chrome for Testing ships component extensions with their own `background.js`, so the probes pick the service worker whose manifest name is Birdman (`Cdp.extensionWorker`). Firefox is not installed system-wide; the probe defaults to `~/.cache/birdman-firefox/firefox/firefox`, a tarball from download.mozilla.org.
 - The Chrome probe needs a Chromium build: branded Chrome ignores `--load-extension`. The playwriter browser cannot load an unpacked extension either (`Extensions.loadUnpacked` answers "Method not available"), which is why both probes start their own headless browser.
 - Chrome probe clicks the toolbar button with `chrome.action.onClicked.dispatch(tab)` evaluated in the service worker.
