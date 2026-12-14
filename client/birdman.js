@@ -1,3 +1,4 @@
+const pageWindow = globalThis.window ?? globalThis;
 const CHANNEL = 'birdman';
 const HELLO_INTERVAL_MS = 200;
 const DEFAULT_CONNECT_TIMEOUT_MS = 5000;
@@ -170,20 +171,22 @@ export class Birdman {
   #stateListeners = new Set();
   #transports = new Set();
   #installed = false;
-  #targetOrigin = window.location.origin === 'null' ? '*' : window.location.origin;
+  #targetOrigin = pageWindow.location.origin === 'null' ? '*' : pageWindow.location.origin;
 
   ready = false;
 
   constructor() {
-    window.addEventListener('message', this.#receive);
+    pageWindow.addEventListener('message', this.#receive);
   }
 
   #post(kind, message) {
-    window.postMessage({ channel: CHANNEL, direction: 'down', kind, message }, this.#targetOrigin);
+    const envelope = { channel: CHANNEL, direction: 'down', kind, message };
+    if (globalThis.window) pageWindow.postMessage(envelope, this.#targetOrigin);
+    else pageWindow.postMessage(envelope);
   }
 
   #receive = (event) => {
-    if (event.source !== window) return;
+    if (globalThis.window && event.source !== pageWindow) return;
     const data = event.data;
     if (data?.channel !== CHANNEL || data.direction !== 'up') return;
     this.#installed = true;
@@ -326,7 +329,7 @@ export class Birdman {
   }
 
   dispose() {
-    window.removeEventListener('message', this.#receive);
+    pageWindow.removeEventListener('message', this.#receive);
     this.#failPending('Birdman client disposed');
     this.ready = false;
   }
