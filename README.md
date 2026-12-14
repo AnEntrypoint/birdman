@@ -99,7 +99,7 @@ await birdman.close(targetId);
 `type`, `click` and `submit` act on the first element that matches a CSS selector. In Chrome they send trusted input through `Input.*`. Where the browser has no `Input` domain (Firefox), they fall back to a call in the page and report it as `method: 'script'`. Each action checks its effect before it returns:
 
 - `type` reads the field back and throws when its value differs from the text.
-- `click` throws when no element matches. A headed browser drops mouse input aimed at a hidden tab, so `click` first brings a background tab to the front (`Page.bringToFront`) and throws if the tab does not become visible; the result carries `activated: true` when it did. `type` and `submit` reach a background tab without that.
+- `click` throws when no element matches. A headed browser drops mouse input aimed at a hidden tab, so `click` first brings a background tab to the front (`Page.bringToFront`), waits until the tab is visible and has drawn a frame, and throws if it does not; the result carries `activated: true` when it did. Where it sends trusted input (`method: 'input'`), `click` then waits up to one second for the page to receive a trusted `click` event and throws when none arrives, so a dropped input is an error, never a success. `type` and `submit` reach a background tab without that.
 - `submit` requests the form's submit and waits for the page to navigate, or for `confirm`, a JavaScript expression that must become truthy in the page. It throws when no submit event fires (validation may have stopped it) or when neither confirmation arrives within `timeoutMs` (10 seconds by default). Without `confirm`, a submit that stays on the same page is not confirmed.
 
 ## Tab lifecycle
