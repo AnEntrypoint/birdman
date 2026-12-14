@@ -40,11 +40,7 @@ try {
     return lines.length === 2 && lines;
   });
   const browser = await Cdp.open(`ws://127.0.0.1:${debugPort}${browserPath}`);
-  const worker = await waitFor('extension service worker', async () => {
-    const { targetInfos } = await browser.send('Target.getTargets');
-    return targetInfos.find((target) => target.type === 'service_worker' && target.url.endsWith('/background.js'));
-  });
-  const workerSession = await browser.attach(worker.targetId);
+  const workerSession = await waitFor('Birdman service worker', () => browser.extensionWorker('Birdman'));
   const demoUrl = `${server.origin}/demo/`;
   const { targetId: orchestratorId } = await browser.send('Target.createTarget', { url: demoUrl });
   const orchestratorSession = await browser.attach(orchestratorId);

@@ -39,11 +39,7 @@ try {
     return lines.length === 2 && lines;
   });
   const browser = await Cdp.open(`ws://127.0.0.1:${debugPort}${browserPath}`);
-  const worker = await waitFor('extension service worker', async () => {
-    const { targetInfos } = await browser.send('Target.getTargets');
-    return targetInfos.find((target) => target.type === 'service_worker' && target.url.endsWith('/background.js'));
-  });
-  const workerSession = await browser.attach(worker.targetId);
+  const workerSession = await waitFor('Birdman service worker', () => browser.extensionWorker('Birdman'));
   const serviceWorker = (expression) => browser.evaluate(workerSession, expression);
 
   const openPage = async (server, tag, timeoutMs) => {
@@ -98,7 +94,7 @@ try {
     return targetInfos.find((target) => target.url.endsWith('/options.html'))?.targetId ?? null;
   });
   const optionsSession = await browser.attach(optionsId);
-  await waitFor('options page', () => browser.evaluate(optionsSession, 'Boolean(document.getElementById("save"))'));
+  await waitFor('options page loaded its stored origins', () => browser.evaluate(optionsSession, 'document.getElementById("origins")?.value !== ""'));
   await browser.evaluate(
     optionsSession,
     'document.getElementById("origins").value = ["https://one.example/path", "not a site", "https://two.example"].join(String.fromCharCode(10)); document.getElementById("save").click(); true',
