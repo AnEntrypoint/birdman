@@ -6,8 +6,14 @@
       <input id="name" name="name" autocomplete="off" />
       <button type="submit">Go</button>
     </form>
+    <div id="rich" contenteditable="true"></div>
     <button id="count" type="button">0</button>
     <script>
+      document.getElementById('rich').addEventListener('beforeinput', (event) => {
+        if (event.inputType !== 'insertText' || !event.data) return;
+        event.preventDefault();
+        event.target.replaceChildren(...event.data.split('\n').map((line) => Object.assign(document.createElement('p'), { textContent: line })));
+      });
       document.getElementById('count').addEventListener('click', (event) => {
         event.target.textContent = String(Number(event.target.textContent) + 1);
       });

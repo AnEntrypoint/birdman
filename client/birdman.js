@@ -61,8 +61,10 @@ function pageSetText(selector, text) {
 function pageReadText(selector) {
   const element = document.querySelector(selector);
   if (!element) return null;
-  return element.isContentEditable ? element.textContent : element.value;
+  return element.isContentEditable ? { rich: true, text: element.innerText } : { rich: false, text: element.value };
 }
+
+const flatten = (text) => text.replace(/\s+/g, ' ').trim();
 
 function pageClick(selector) {
   const element = document.querySelector(selector);
@@ -128,8 +130,9 @@ export class BirdmanSession {
     if (!(await this.evaluate(pageSelectText, selector))) throw noElement(selector);
     const inserted = await this.#attempt('Input.insertText', { text });
     if (!inserted) await this.evaluate(pageSetText, selector, text);
-    const value = await this.evaluate(pageReadText, selector);
-    if (value !== text) throw failure(`${selector} reads back ${JSON.stringify(value)} after typing ${JSON.stringify(text)}`);
+    const read = await this.evaluate(pageReadText, selector);
+    const same = read.rich ? flatten(read.text) === flatten(text) : read.text === text;
+    if (!same) throw failure(`${selector} reads back ${JSON.stringify(read.text)} after typing ${JSON.stringify(text)}`);
     return { method: inserted ? 'input' : 'script' };
   }
 
