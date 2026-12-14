@@ -9,10 +9,18 @@
     <div id="rich" contenteditable="true"></div>
     <button id="count" type="button">0</button>
     <script>
-      document.getElementById('rich').addEventListener('beforeinput', (event) => {
+      const rich = document.getElementById('rich');
+      rich.addEventListener('beforeinput', (event) => {
         if (event.inputType !== 'insertText' || !event.data) return;
         event.preventDefault();
-        event.target.replaceChildren(...event.data.split('\n').map((line) => Object.assign(document.createElement('p'), { textContent: line })));
+        if (!rich.lastChild) rich.append(document.createElement('p'));
+        rich.lastChild.textContent += event.data;
+      });
+      rich.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        if (event.shiftKey) rich.append(document.createElement('p'));
+        else rich.dataset.sent = 'yes';
       });
       document.getElementById('count').addEventListener('click', (event) => {
         event.target.textContent = String(Number(event.target.textContent) + 1);

@@ -48,7 +48,8 @@ function pageSetText(selector, text) {
   if (!element) return false;
   element.focus();
   if (element.isContentEditable) {
-    element.textContent = text;
+    const lines = text.split('\n');
+    element.replaceChildren(...lines.flatMap((line, index) => (index === 0 ? [line] : [document.createElement('br'), line])));
   } else {
     const prototype = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(prototype, 'value').set.call(element, text);
@@ -126,9 +127,21 @@ export class BirdmanSession {
     }
   }
 
+  async #insertLines(lines) {
+    for (let index = 0; index < lines.length; index += 1) {
+      if (index > 0) {
+        const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 8 };
+        if (!(await this.#attempt('Input.dispatchKeyEvent', { type: 'keyDown', text: '\r', ...key }))) return false;
+        await this.#attempt('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
+      }
+      if (lines[index] !== '' && !(await this.#attempt('Input.insertText', { text: lines[index] }))) return false;
+    }
+    return true;
+  }
+
   async type(selector, text) {
     if (!(await this.evaluate(pageSelectText, selector))) throw noElement(selector);
-    const inserted = await this.#attempt('Input.insertText', { text });
+    const inserted = await this.#insertLines(text.split('\n'));
     if (!inserted) await this.evaluate(pageSetText, selector, text);
     const read = await this.evaluate(pageReadText, selector);
     const same = read.rich ? flatten(read.text) === flatten(text) : read.text === text;
