@@ -22,6 +22,8 @@ export async function thirdOrchestration(origin, first) {
   await settle(form, '/probe/form.html');
   const typed = await form.type('#name', 'birdman');
   const typedValue = await form.evaluate('document.querySelector("#name").value');
+  await form.type('#rich', 'first line\nsecond line');
+  const richRead = await form.evaluate('JSON.stringify({ text: document.querySelector("#rich").innerText, paragraphs: document.querySelectorAll("#rich p").length, sent: document.querySelector("#rich").dataset.sent ?? null })');
   await form.click('#count');
   await form.click('#count');
   const clicks = await form.evaluate('document.querySelector("#count").textContent');
@@ -36,6 +38,7 @@ export async function thirdOrchestration(origin, first) {
     afterClose,
     typedMethod: typed.method,
     typedValue,
+    richRead,
     clicks,
     submitted,
     query,
@@ -48,6 +51,7 @@ export function actionChecks(check, first, third) {
   check('attach by title reuses that tab session', third.titleSessionId === first.sessionId, third.titleSessionId);
   check('open and close change the target count', third.afterOpen === third.before + 2 && third.afterClose === third.before + 1, { before: third.before, afterOpen: third.afterOpen, afterClose: third.afterClose });
   check('type reads back the typed text', third.typedValue === 'birdman', third.typedValue);
+  check('type breaks a multi-line text into lines without pressing a bare Enter', (() => { const read = JSON.parse(third.richRead); return read.sent === null && read.text.split(/\n+/).join('|') === 'first line|second line'; })(), third.richRead);
   check('click reaches the page handler', third.clicks === '2', third.clicks);
   check('submit is confirmed by navigation', third.submitted.navigated === true && third.submitted.confirmed === true, third.submitted);
   check('the submitted query carries the typed text', third.query === '?name=birdman', third.query);
