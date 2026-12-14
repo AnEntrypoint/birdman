@@ -4,6 +4,7 @@ const HELLO_INTERVAL_MS = 200;
 const DEFAULT_CONNECT_TIMEOUT_MS = 5000;
 const DEFAULT_ACTION_TIMEOUT_MS = 10000;
 const POLL_INTERVAL_MS = 100;
+const ACTIVATE_TIMEOUT_MS = 3000;
 const ERROR_SERVER = -32000;
 const ERROR_METHOD_NOT_FOUND = -32601;
 export const NOT_ACTIVE = -32010;
@@ -149,17 +150,29 @@ export class BirdmanSession {
     return { method: inserted ? 'input' : 'script' };
   }
 
+  async #foreground() {
+    if ((await this.evaluate('document.visibilityState')) === 'visible') return false;
+    await this.send('Page.bringToFront');
+    const deadline = Date.now() + ACTIVATE_TIMEOUT_MS;
+    while ((await this.evaluate('document.visibilityState')) !== 'visible') {
+      if (Date.now() >= deadline) throw failure('The tab is in the background and could not be brought to the front, so input would not reach it');
+      await delay(POLL_INTERVAL_MS);
+    }
+    return true;
+  }
+
   async click(selector) {
+    const activated = await this.#foreground();
     const point = await this.evaluate(pageLocate, selector);
     if (!point) throw noElement(selector);
     const pointer = { x: point.x, y: point.y, button: 'left', clickCount: 1 };
     if (!(await this.#attempt('Input.dispatchMouseEvent', { type: 'mouseMoved', ...pointer }))) {
       if (!(await this.evaluate(pageClick, selector))) throw noElement(selector);
-      return { method: 'script' };
+      return { method: 'script', activated };
     }
     await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...pointer });
     await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...pointer });
-    return { method: 'input' };
+    return { method: 'input', activated };
   }
 
   async submit(selector, { confirm, timeoutMs = DEFAULT_ACTION_TIMEOUT_MS } = {}) {

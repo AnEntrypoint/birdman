@@ -14,7 +14,8 @@
     "probe:firefox": "node probe/firefox.mjs",
     "probe:regressions": "node probe/regressions.mjs",
     "probe:activation": "node probe/activation.mjs",
-    "probe": "npm run build && npm run probe:chrome && npm run probe:firefox && npm run probe:regressions && npm run probe:activation",
+    "probe:background-click": "node probe/background-click.mjs",
+    "probe": "npm run build && npm run probe:chrome && npm run probe:firefox && npm run probe:regressions && npm run probe:activation && npm run probe:background-click",
     "postinstall": "wxt prepare"
   },
   "devDependencies": {
