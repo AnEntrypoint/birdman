@@ -74,6 +74,10 @@
       };
 
       element('connect').addEventListener('click', async () => {
+        element('connect').disabled = true;
+        birdman?.dispose();
+        birdman = null;
+        sessions.clear();
         try {
           birdman = await connect();
           birdman.onStateChange((kind) => {
@@ -89,11 +93,17 @@
           await render();
         } catch (error) {
           element('status').textContent = error.message;
+        } finally {
+          element('connect').disabled = false;
         }
       });
 
       element('open').addEventListener('submit', async (event) => {
         event.preventDefault();
+        if (!birdman) {
+          log('Press Connect first');
+          return;
+        }
         await birdman.open(element('url').value, { background: true }).catch((error) => log(error.message));
       });
     </script>
