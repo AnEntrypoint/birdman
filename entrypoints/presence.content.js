@@ -5,7 +5,7 @@ export default defineContentScript({
   matches: ['<all_urls>'],
   runAt: 'document_start',
   main() {
-    const targetOrigin = window.location.origin === 'null' ? '*' : window.location.origin;
+    const targetOrigin = window.origin === 'null' ? '*' : window.origin;
     window.addEventListener('message', (event) => {
       if (event.source !== window) return;
       const data = event.data;

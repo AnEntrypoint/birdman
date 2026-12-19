@@ -159,13 +159,22 @@ const server = http.createServer((req, res) => {
   }
 });
 
+const EXTENSION_ORIGIN = /^(chrome|moz)-extension:\/\//;
+
 server.on('upgrade', (req, socket) => {
   const path = new URL(req.url, 'http://bridge').pathname;
+  const { origin } = req.headers;
+  const allowed = origin === undefined || (path === '/extension' && EXTENSION_ORIGIN.test(origin));
+  if (!allowed) {
+    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+    return;
+  }
   if (path === '/extension') {
     if (extension) {
       failPending();
       extension.destroy();
     }
+    clearInterval(keepalive);
     extension = socket;
     keepalive = setInterval(() => send(socket, { id: KEEPALIVE_ID, method: 'Browser.getVersion' }), KEEPALIVE_MS);
     upgrade(req, socket, onExtensionText, () => dropExtension(socket));

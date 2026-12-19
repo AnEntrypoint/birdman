@@ -20,11 +20,12 @@ export class BirdmanError extends Error {
   }
 }
 
+let sequence = 0;
 const failure = (message) => new BirdmanError({ code: ERROR_SERVER, message });
 const noElement = (selector) => failure(`No element matches ${selector}`);
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const isMissingMethod = (error) => error.code === ERROR_METHOD_NOT_FOUND;
-const matches = (value, pattern) => (pattern instanceof RegExp ? pattern.test(value) : String(value).includes(pattern));
+const matches = (value, pattern) => (pattern instanceof RegExp ? String(value).search(pattern) !== -1 : String(value).includes(pattern));
 
 export const matchesTarget = (target, { title, url } = {}) =>
   (title === undefined || matches(target.title, title)) && (url === undefined || matches(target.url, url));
@@ -136,7 +137,7 @@ export class BirdmanSession {
   }
 
   evaluate(expression, ...args) {
-    const source = typeof expression === 'function' ? `(${expression})(${args.map((arg) => JSON.stringify(arg)).join(', ')})` : expression;
+    const source = typeof expression === 'function' ? `(${expression})(${args.map((arg) => JSON.stringify(arg) ?? 'undefined').join(', ')})` : expression;
     return this.send('Runtime.evaluate', { expression: source, returnByValue: true, awaitPromise: true }).then(({ result, exceptionDetails }) => {
       if (exceptionDetails) throw failure(exceptionDetails.exception?.description ?? exceptionDetails.text);
       return result.value;
@@ -232,13 +233,12 @@ export class BirdmanSession {
 }
 
 export class Birdman {
-  #sequence = 0;
   #pending = new Map();
   #messageListeners = new Set();
   #stateListeners = new Set();
   #transports = new Set();
   #installed = false;
-  #targetOrigin = pageWindow.location.origin === 'null' ? '*' : pageWindow.location.origin;
+  #targetOrigin = pageWindow.origin === 'null' ? '*' : pageWindow.origin;
 
   ready = false;
 
@@ -327,7 +327,7 @@ export class Birdman {
 
   send(method, params = {}, sessionId) {
     if (!this.ready) return Promise.reject(failure('Birdman is not connected'));
-    const id = `birdman-${(this.#sequence += 1)}`;
+    const id = `birdman-${(sequence += 1)}`;
     return new Promise((resolve, reject) => {
       this.#pending.set(id, { resolve, reject });
       this.#post('message', { id, method, params, sessionId });
@@ -403,5 +403,11 @@ export class Birdman {
 }
 
 export async function connect({ timeoutMs } = {}) {
-  return new Birdman().whenReady(timeoutMs);
+  const birdman = new Birdman();
+  try {
+    return await birdman.whenReady(timeoutMs);
+  } catch (error) {
+    birdman.dispose();
+    throw error;
+  }
 }

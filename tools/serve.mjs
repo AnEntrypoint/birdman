@@ -14,8 +14,14 @@ const DEFAULT_PORT = 8787;
 
 export async function startServer(root, port = DEFAULT_PORT) {
   const server = createServer(async (request, response) => {
-    const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
-    const file = path.join(root, path.normalize(pathname.endsWith('/') ? `${pathname}index.html` : pathname));
+    let file;
+    try {
+      const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+      file = path.join(root, path.normalize(pathname.endsWith('/') ? `${pathname}index.html` : pathname));
+    } catch {
+      response.writeHead(400).end();
+      return;
+    }
     if (!file.startsWith(root + path.sep)) {
       response.writeHead(403).end();
       return;

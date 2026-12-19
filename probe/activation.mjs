@@ -53,7 +53,9 @@ await probe(
       return targetInfos.find((target) => target.url.endsWith('/options.html'))?.targetId ?? null;
     });
     const optionsSession = await browser.attach(optionsId);
-    await waitFor('options page loaded its stored origins', () => browser.evaluate(optionsSession, 'document.getElementById("origins")?.value !== ""'));
+    await waitFor('options page loaded its stored origins', () =>
+      browser.evaluate(optionsSession, `document.getElementById("origins")?.value === ${JSON.stringify(listed.origin)}`),
+    );
     await browser.evaluate(
       optionsSession,
       'document.getElementById("origins").value = ["https://one.example/path", "not a site", "https://two.example"].join(String.fromCharCode(10)); document.getElementById("save").click(); true',

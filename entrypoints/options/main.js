@@ -3,10 +3,11 @@ import { browser } from 'wxt/browser';
 const field = document.getElementById('origins');
 const status = document.getElementById('status');
 
+const originOf = (line) => (URL.canParse(line) ? new URL(line).origin : 'null');
 const parse = (text) => {
   const lines = text.split('\n').map((line) => line.trim()).filter(Boolean);
-  const origins = [...new Set(lines.filter((line) => URL.canParse(line)).map((line) => new URL(line).origin))];
-  return { origins, rejected: lines.length - lines.filter((line) => URL.canParse(line)).length };
+  const origins = [...new Set(lines.map(originOf).filter((origin) => origin !== 'null'))];
+  return { origins, rejected: lines.filter((line) => originOf(line) === 'null').length };
 };
 
 const stored = await browser.storage.local.get('allowedOrigins');
