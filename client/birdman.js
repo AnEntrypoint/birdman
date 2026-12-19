@@ -20,6 +20,7 @@ export class BirdmanError extends Error {
   }
 }
 
+let sequence = 0;
 const failure = (message) => new BirdmanError({ code: ERROR_SERVER, message });
 const noElement = (selector) => failure(`No element matches ${selector}`);
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -232,7 +233,6 @@ export class BirdmanSession {
 }
 
 export class Birdman {
-  #sequence = 0;
   #pending = new Map();
   #messageListeners = new Set();
   #stateListeners = new Set();
@@ -327,7 +327,7 @@ export class Birdman {
 
   send(method, params = {}, sessionId) {
     if (!this.ready) return Promise.reject(failure('Birdman is not connected'));
-    const id = `birdman-${(this.#sequence += 1)}`;
+    const id = `birdman-${(sequence += 1)}`;
     return new Promise((resolve, reject) => {
       this.#pending.set(id, { resolve, reject });
       this.#post('message', { id, method, params, sessionId });
