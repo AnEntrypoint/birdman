@@ -127,6 +127,10 @@ window.postMessage({ channel: 'birdman', direction: 'down', kind: 'message', mes
 
 Replies and events arrive as `{ channel: 'birdman', direction: 'up', kind, message }`, where `kind` is `ready`, `message`, `reset` or `closed`.
 
+## Loopback bridge
+
+Besides the orchestrator tab, the extension keeps trying to open `ws://127.0.0.1:19999/extension` and retries every two seconds. `node tools/birdman-bridge.mjs` listens there (`BIRDMAN_BRIDGE_PORT` changes the port) and relays CDP from any WebSocket client on `ws://127.0.0.1:19999/devtools/browser/birdman` to the extension; `/json/version` advertises that URL, and `Browser.setDownloadBehavior` is answered by the bridge itself. Requests on this link do not need an orchestrator tab: the same `Target.*` methods and session methods apply, and the orchestrator-tab exclusion from targets applies only while a tab holds the grant. Whatever process listens on that port can drive the browser, so run the bridge only on a machine you trust.
+
 ## Layout
 
 - `entrypoints/background.js` picks the backend at run time: `debugger-backend` when `browser.debugger` exists, `webext-backend` otherwise.
