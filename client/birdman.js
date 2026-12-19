@@ -25,7 +25,7 @@ const failure = (message) => new BirdmanError({ code: ERROR_SERVER, message });
 const noElement = (selector) => failure(`No element matches ${selector}`);
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const isMissingMethod = (error) => error.code === ERROR_METHOD_NOT_FOUND;
-const matches = (value, pattern) => (pattern instanceof RegExp ? pattern.test(value) : String(value).includes(pattern));
+const matches = (value, pattern) => (pattern instanceof RegExp ? String(value).search(pattern) !== -1 : String(value).includes(pattern));
 
 export const matchesTarget = (target, { title, url } = {}) =>
   (title === undefined || matches(target.title, title)) && (url === undefined || matches(target.url, url));
