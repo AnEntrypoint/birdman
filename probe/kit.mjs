@@ -93,14 +93,19 @@ export async function probe(tag, body, { browser: kind = 'chrome', servers = 1, 
   const [command, args, env] = await driver.spawnArgs(profile, { headed });
   const debugPort = args.includes('--remote-debugging-port') ? args[args.indexOf('--remote-debugging-port') + 1] : null;
   const child = spawn(command, args, { stdio: 'ignore', detached: true, env });
+  const spawned = new Promise((resolve, reject) => {
+    child.once('spawn', resolve);
+    child.once('error', reject);
+  });
   const { check, report } = createChecklist();
   try {
+    await spawned;
     const session = await driver.connect({ profile, debugPort });
     await body({ check, servers: started, server: started[0], ...session });
   } catch (error) {
     check('probe ran to completion', false, error.message);
   } finally {
-    process.kill(-child.pid, 'SIGKILL');
+    if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
     await Promise.all(started.map((server) => server.close()));
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
