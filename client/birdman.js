@@ -136,7 +136,7 @@ export class BirdmanSession {
   }
 
   evaluate(expression, ...args) {
-    const source = typeof expression === 'function' ? `(${expression})(${args.map((arg) => JSON.stringify(arg)).join(', ')})` : expression;
+    const source = typeof expression === 'function' ? `(${expression})(${args.map((arg) => JSON.stringify(arg) ?? 'undefined').join(', ')})` : expression;
     return this.send('Runtime.evaluate', { expression: source, returnByValue: true, awaitPromise: true }).then(({ result, exceptionDetails }) => {
       if (exceptionDetails) throw failure(exceptionDetails.exception?.description ?? exceptionDetails.text);
       return result.value;
