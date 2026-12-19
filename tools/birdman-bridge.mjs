@@ -166,6 +166,7 @@ server.on('upgrade', (req, socket) => {
       failPending();
       extension.destroy();
     }
+    clearInterval(keepalive);
     extension = socket;
     keepalive = setInterval(() => send(socket, { id: KEEPALIVE_ID, method: 'Browser.getVersion' }), KEEPALIVE_MS);
     upgrade(req, socket, onExtensionText, () => dropExtension(socket));
