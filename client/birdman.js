@@ -403,5 +403,11 @@ export class Birdman {
 }
 
 export async function connect({ timeoutMs } = {}) {
-  return new Birdman().whenReady(timeoutMs);
+  const birdman = new Birdman();
+  try {
+    return await birdman.whenReady(timeoutMs);
+  } catch (error) {
+    birdman.dispose();
+    throw error;
+  }
 }
