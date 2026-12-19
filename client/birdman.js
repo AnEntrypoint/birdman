@@ -238,7 +238,7 @@ export class Birdman {
   #stateListeners = new Set();
   #transports = new Set();
   #installed = false;
-  #targetOrigin = pageWindow.location.origin === 'null' ? '*' : pageWindow.location.origin;
+  #targetOrigin = pageWindow.origin === 'null' ? '*' : pageWindow.origin;
 
   ready = false;
 

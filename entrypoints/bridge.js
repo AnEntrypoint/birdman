@@ -8,7 +8,7 @@ export default defineUnlistedScript(() => {
     return;
   }
 
-  const targetOrigin = window.location.origin === 'null' ? '*' : window.location.origin;
+  const targetOrigin = window.origin === 'null' ? '*' : window.origin;
   let port = null;
   let ready = false;
 
