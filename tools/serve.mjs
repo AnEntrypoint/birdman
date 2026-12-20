@@ -11,21 +11,37 @@ const CONTENT_TYPES = {
   '.css': 'text/css; charset=utf-8',
 };
 const DEFAULT_PORT = 8787;
+export const DEMO_DIRECTORIES = ['demo', 'client'];
 
-export async function startServer(root, port = DEFAULT_PORT) {
+const loopbackHostsOf = (port) => new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
+
+const segmentsOf = (url) => {
+  const pathname = decodeURIComponent(new URL(url, 'http://localhost').pathname);
+  const segments = path.posix.normalize(pathname).split('/').filter(Boolean);
+  return pathname.endsWith('/') ? [...segments, 'index.html'] : segments;
+};
+
+export async function startServer({ root, port = DEFAULT_PORT, directories }) {
+  const served = new Set(directories);
+  let loopbackHosts = null;
   const server = createServer(async (request, response) => {
-    let file;
+    const { host } = request.headers;
+    if (host !== undefined && !loopbackHosts.has(host.toLowerCase())) {
+      response.writeHead(403).end();
+      return;
+    }
+    let segments;
     try {
-      const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
-      file = path.join(root, path.normalize(pathname.endsWith('/') ? `${pathname}index.html` : pathname));
+      segments = segmentsOf(request.url);
     } catch {
       response.writeHead(400).end();
       return;
     }
-    if (!file.startsWith(root + path.sep)) {
-      response.writeHead(403).end();
+    if (segments.length < 2 || !served.has(segments[0]) || segments.some((segment) => segment.startsWith('.'))) {
+      response.writeHead(404).end();
       return;
     }
+    const file = path.join(root, ...segments);
     try {
       const body = await readFile(file);
       response.writeHead(200, { 'content-type': CONTENT_TYPES[path.extname(file)] ?? 'application/octet-stream' });
@@ -38,6 +54,7 @@ export async function startServer(root, port = DEFAULT_PORT) {
     server.once('error', reject);
     server.listen(port, '127.0.0.1', resolve);
   });
+  loopbackHosts = loopbackHostsOf(server.address().port);
   return {
     origin: `http://127.0.0.1:${server.address().port}`,
     close: () => {
@@ -50,9 +67,10 @@ export async function startServer(root, port = DEFAULT_PORT) {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const requestedPort = process.env.PORT;
-  const { origin } = await startServer(root, Number(requestedPort ?? DEFAULT_PORT)).catch((error) => {
+  const serve = (port) => startServer({ root, port, directories: DEMO_DIRECTORIES });
+  const { origin } = await serve(Number(requestedPort ?? DEFAULT_PORT)).catch((error) => {
     if (error.code !== 'EADDRINUSE' || requestedPort !== undefined) throw error;
-    return startServer(root, 0);
+    return serve(0);
   });
   console.log(`${origin}/demo/`);
 }

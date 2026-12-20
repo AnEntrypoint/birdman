@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startServer } from '../tools/serve.mjs';
+import { DEMO_DIRECTORIES, startServer } from '../tools/serve.mjs';
 import { Bidi, Cdp, createChecklist, waitFor } from './remote.mjs';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -102,7 +102,9 @@ const drivers = {
 
 export async function probe(tag, body, { browser: kind = 'chrome', servers = 1, headed = false, bridgePort } = {}) {
   const driver = drivers[kind];
-  const started = await Promise.all(Array.from({ length: servers }, () => startServer(root, 0)));
+  const started = await Promise.all(
+    Array.from({ length: servers }, () => startServer({ root, port: 0, directories: [...DEMO_DIRECTORIES, 'probe'] })),
+  );
   const profile = await mkdtemp(path.join(tmpdir(), `birdman-${tag}-`));
   const built = (kind === 'chrome' && process.env.EXTENSION_PATH) || path.join(root, '.output', BUILT[kind]);
   const extensionPath = bridgePort === undefined ? built : await extensionWithBridgePort(built, `${profile}-extension`, bridgePort);

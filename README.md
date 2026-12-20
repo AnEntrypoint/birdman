@@ -144,6 +144,6 @@ Besides the orchestrator tab, the extension keeps trying to open `ws://127.0.0.1
 
 ## Develop
 
-- `npm run demo` serves the repository and prints the URL of a small orchestrator page: `http://127.0.0.1:8787/demo/`, or a free port when 8787 is taken. `PORT` pins the port.
+- `npm run demo` serves `demo/` and `client/` on `127.0.0.1` and prints the URL of a small orchestrator page: `http://127.0.0.1:8787/demo/`, or a free port when 8787 is taken. `PORT` pins the port. It answers 404 for any other path and for any path segment that starts with a dot, and 403 to a request whose `Host` is not `127.0.0.1`, `localhost` or `[::1]` with its port. The probes serve `probe/` as well.
 - Release: push a tag `vX.Y.Z` that matches `package.json`. `.github/workflows/release.yml` builds both zips and publishes them as `birdman-chrome.zip` and `birdman-firefox.zip`, and the client alone as `birdman-client.js`.
 - `npm run probe` builds both targets, then drives each end to end in a headless browser. `CHROME_PATH` names a Chromium binary and `FIREFOX_PATH` a Firefox binary.
