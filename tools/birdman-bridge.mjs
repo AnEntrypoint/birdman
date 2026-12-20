@@ -140,9 +140,17 @@ const onClientText = (client, text) => {
   try {
     msg = JSON.parse(text);
   } catch {
+    send(client, { error: { code: -32700, message: 'Message must be a valid JSON' } });
     return;
   }
-  if (msg.id === undefined || !msg.method) return;
+  if (msg?.id === undefined) {
+    send(client, { error: { code: -32600, message: "Message must have an 'id' property" } });
+    return;
+  }
+  if (typeof msg.method !== 'string') {
+    send(client, { id: msg.id, error: { code: -32600, message: "Message must have a string 'method' property" } });
+    return;
+  }
   if (LOCAL_METHODS.has(msg.method)) {
     send(client, { id: msg.id, result: {} });
     return;
