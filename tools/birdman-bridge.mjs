@@ -169,12 +169,17 @@ const json = (res, body) => {
   res.end(JSON.stringify(body));
 };
 
+const LOOPBACK_HOSTS = new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
+const loopbackHost = (req) => req.headers.host === undefined || LOOPBACK_HOSTS.has(req.headers.host.toLowerCase());
+
 const pathOf = (req) => (URL.canParse(req.url, 'http://bridge') ? new URL(req.url, 'http://bridge').pathname : null);
 
 const server = http.createServer((req, res) => {
   const path = pathOf(req)?.replace(/\/$/, '');
   if (path === undefined) {
     res.writeHead(400).end();
+  } else if (!loopbackHost(req)) {
+    res.writeHead(403).end();
   } else if (req.method === 'GET' && path === '/json/version') {
     json(res, { Browser: 'birdman', webSocketDebuggerUrl: `ws://${host}:${port}/devtools/browser/birdman` });
   } else if (req.method === 'GET' && path === '/json/list') {
@@ -193,7 +198,7 @@ server.on('upgrade', (req, socket) => {
     return;
   }
   const { origin } = req.headers;
-  const allowed = origin === undefined || (path === '/extension' && EXTENSION_ORIGIN.test(origin));
+  const allowed = loopbackHost(req) && (origin === undefined || (path === '/extension' && EXTENSION_ORIGIN.test(origin)));
   if (!allowed) {
     socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     return;
