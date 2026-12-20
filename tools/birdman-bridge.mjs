@@ -7,7 +7,7 @@ const port = Number(process.env.BIRDMAN_BRIDGE_PORT || 19999);
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const notConnected = { code: -32001, message: 'birdman extension not connected' };
 
-const clients = new Set();
+const clients = new Map();
 const pending = new Map();
 let extension = null;
 let nextId = 1;
@@ -110,6 +110,10 @@ const failPending = () => {
   pending.clear();
 };
 
+const announceClients = () => {
+  if (extension) send(extension, { bridge: 'clients', clients: [...clients.values()] });
+};
+
 const dropExtension = (socket) => {
   if (extension !== socket) return;
   extension = null;
@@ -119,15 +123,19 @@ const dropExtension = (socket) => {
 };
 
 const onExtensionText = (text) => {
-  let msg;
+  let parsed;
   try {
-    msg = JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch {
     return;
   }
-  if (msg.id === KEEPALIVE_ID) return;
+  if (typeof parsed !== 'object' || parsed === null || parsed.id === KEEPALIVE_ID) return;
+  const { client: target, ...msg } = parsed;
   if (msg.id === undefined) {
-    for (const client of clients) send(client, msg);
+    if (msg.method === undefined) return;
+    for (const [socket, client] of clients) {
+      if (target === undefined || target === client) send(socket, msg);
+    }
     return;
   }
   const entry = pending.get(msg.id);
@@ -163,7 +171,7 @@ const onClientText = (client, text) => {
   }
   const bridgeId = nextId++;
   pending.set(bridgeId, { client, id: msg.id });
-  send(extension, { id: bridgeId, method: msg.method, params: msg.params, sessionId: msg.sessionId });
+  send(extension, { id: bridgeId, method: msg.method, params: msg.params, sessionId: msg.sessionId, client: clients.get(client) });
 };
 
 const json = (res, body) => {
@@ -214,18 +222,21 @@ server.on('upgrade', (req, socket) => {
     extension = socket;
     keepalive = setInterval(() => send(socket, { id: KEEPALIVE_ID, method: 'Browser.getVersion' }), KEEPALIVE_MS);
     upgrade(req, socket, onExtensionText, () => dropExtension(socket));
+    announceClients();
     console.error('birdman-bridge: extension connected');
   } else if (path.startsWith('/devtools/browser/')) {
-    clients.add(socket);
+    clients.set(socket, crypto.randomUUID());
     upgrade(
       req,
       socket,
       (text) => onClientText(socket, text),
       () => {
         clients.delete(socket);
+        announceClients();
         console.error('birdman-bridge: client disconnected');
       },
     );
+    announceClients();
     console.error('birdman-bridge: client connected');
   } else {
     socket.destroy();

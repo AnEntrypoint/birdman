@@ -37,6 +37,6 @@ await probe('chrome', async ({ check, server, browser, serviceWorker, pageUrl, p
 
   await clickToolbarButton();
   const released = await storedState((state) => state.orchestratorTabId === null);
-  check('release detaches every tab', released.page.attachedTabIds.length === 0, released.page.attachedTabIds);
+  check('release detaches every tab', released.links.page.attachedTabIds.length === 0, released.links.page.attachedTabIds);
   await releaseChecks(check, { evaluate, pageCount, baselinePages });
 });

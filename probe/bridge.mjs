@@ -7,12 +7,24 @@ import { waitFor } from './remote.mjs';
 const kind = process.argv[2] ?? 'chrome';
 const TOOLBAR_WIDGET_ID = 'birdman_lanmower-browser-action';
 const bridgePort = Number(process.env.BIRDMAN_BRIDGE_PORT ?? (await freePort()));
-const bridgeLog = [];
-const bridge = spawn(process.execPath, [path.join(root, 'tools', 'birdman-bridge.mjs')], {
-  env: { ...process.env, BIRDMAN_BRIDGE_PORT: String(bridgePort) },
-  stdio: ['ignore', 'ignore', 'pipe'],
-});
-bridge.stderr.on('data', (data) => bridgeLog.push(String(data)));
+let bridgeLog = [];
+let bridge = null;
+const startBridge = () => {
+  const log = [];
+  bridgeLog = log;
+  bridge = spawn(process.execPath, [path.join(root, 'tools', 'birdman-bridge.mjs')], {
+    env: { ...process.env, BIRDMAN_BRIDGE_PORT: String(bridgePort) },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  bridge.stderr.on('data', (data) => log.push(String(data)));
+};
+const restartBridge = async () => {
+  const exited = new Promise((resolve) => bridge.once('exit', resolve));
+  bridge.kill('SIGKILL');
+  await exited;
+  startBridge();
+};
+startBridge();
 process.on('exit', () => bridge.kill('SIGKILL'));
 
 class BridgeClient {
@@ -126,6 +138,67 @@ await probe(
     const badSession = await client.raw('Runtime.evaluate', { expression: '1' }, 5);
     check('a sessionId that is not a string answers -32600 on the link', badSession.error?.code === -32600, badSession);
 
+    const other = await BridgeClient.open();
+    const otherTarget = (await other.send('Target.createTarget', { url: `${server.origin}/probe/target.html?other` })).targetId;
+    const otherSession = (await other.send('Target.attachToTarget', { targetId: otherTarget, flatten: true })).sessionId;
+    const borrowed = await other.raw('Runtime.evaluate', { expression: '1' }, sessionId);
+    check("a session one client attached answers -32001 to another client", borrowed.error?.code === -32001, borrowed);
+    await waitFor('other tab loaded', async () => (await other.send('Runtime.evaluate', { expression: 'document.readyState', returnByValue: true }, otherSession)).result.value === 'complete');
+    await other.send('Runtime.evaluate', { expression: 'location.reload(); true' }, otherSession);
+    const otherLoaded = await other.next((message) => message.method === 'Page.loadEventFired' && message.sessionId === otherSession);
+    await client.send('Runtime.evaluate', { expression: 'document.title = "only mine"' }, sessionId);
+    const ownChange = await client.next((message) => message.method === 'Target.targetInfoChanged' && message.params.targetInfo.title === 'only mine');
+    const mentions = (message, session, target) =>
+      message.id === undefined &&
+      (message.sessionId === session || message.params?.sessionId === session || (target !== undefined && message.params?.targetInfo?.targetId === target));
+    const leakedToFirst = client.messages.filter((message) => mentions(message, otherSession));
+    const leakedToOther = other.messages.filter((message) => mentions(message, sessionId, targetId));
+    check(
+      "each client receives its own tabs' events and no other client's",
+      otherLoaded && ownChange && leakedToFirst.length === 0 && leakedToOther.length === 0,
+      { otherLoaded: Boolean(otherLoaded), ownChange: Boolean(ownChange), leakedToFirst, leakedToOther },
+    );
+
+    if (kind === 'chrome') {
+      await client.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sessionId);
+      await client.send('Runtime.evaluate', { expression: "window.probeWorker = new Worker(URL.createObjectURL(new Blob(['setInterval(() => {}, 1000)']))); true" }, sessionId);
+      const worker = await client.next((message) => message.method === 'Target.attachedToTarget' && message.sessionId === sessionId && message.params.targetInfo.type === 'worker');
+      const childSession = worker?.params.sessionId;
+      const ownChild = childSession && (await client.raw('Runtime.evaluate', { expression: '1 + 1', returnByValue: true }, childSession));
+      const foreignChild = childSession && (await other.raw('Runtime.evaluate', { expression: '1' }, childSession));
+      const workerSeenByOther = other.messages.some((message) => message.method === 'Target.attachedToTarget' && message.params.sessionId === childSession);
+      check(
+        "a child session answers the client that holds its tab and -32001 to another",
+        ownChild?.result?.result?.value === 2 && foreignChild?.error?.code === -32001 && !workerSeenByOther,
+        { childSession, ownChild, foreignChild, workerSeenByOther },
+      );
+    }
+
+    await other.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+    const third = (await client.send('Target.createTarget', { url: `${server.origin}/probe/target.html?third` })).targetId;
+    const autoAttached = await other.next((message) => message.method === 'Target.attachedToTarget' && message.params.targetInfo.targetId === third);
+    const firstAttachedThird = client.messages.some((message) => message.method === 'Target.attachedToTarget' && message.params.targetInfo.targetId === third);
+    check("one client's Target.setAutoAttach attaches new tabs for that client only", autoAttached && !firstAttachedThird, { autoAttached: Boolean(autoAttached), firstAttachedThird });
+
+    other.socket.close();
+    const attachedFlags = async () => {
+      const { targetInfos } = await client.send('Target.getTargets');
+      return Object.fromEntries([['first', targetId], ['other', otherTarget], ['third', third]].map(([name, id]) => [name, targetInfos.find((target) => target.targetId === id)?.attached]));
+    };
+    const afterClose = await waitFor('the closed client lets go of its tabs', async () => {
+      const flags = await attachedFlags();
+      return flags.other === false && flags.third === false && flags;
+    }).catch(() => attachedFlags());
+    const { sessionId: adopted } = await client.send('Target.attachToTarget', { targetId: otherTarget, flatten: true });
+    const adoptedSearch = await client.raw('Runtime.evaluate', { expression: 'location.search', returnByValue: true }, adopted);
+    check(
+      "a client's tabs detach when it disconnects, and another client keeps its own and can attach them",
+      afterClose.first === true && afterClose.other === false && afterClose.third === false && adoptedSearch.result?.result?.value === '?other',
+      { afterClose, adoptedSearch },
+    );
+    await client.send('Target.closeTarget', { targetId: otherTarget });
+    await client.send('Target.closeTarget', { targetId: third });
+
     const demoUrl = `${server.origin}/demo/`;
     const demo = await page.open(demoUrl);
     await waitFor('demo loaded', () => page.evaluate(demo, 'document.readyState === "complete"'));
@@ -159,6 +232,16 @@ await probe(
     const origin = await statusOf(`GET /devtools/browser/birdman HTTP/1.1\r\nHost: 127.0.0.1:${bridgePort}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\nOrigin: ${server.origin}\r\n\r\n`);
     const host = await statusOf(`GET /json/version HTTP/1.1\r\nHost: rebound.example:${bridgePort}\r\n\r\n`);
     check('the bridge refuses a web Origin and a foreign Host', origin.includes('403') && host.includes('403'), { origin, host });
+
+    const survivor = (await client.send('Target.createTarget', { url: `${server.origin}/probe/target.html?survivor` })).targetId;
+    await client.send('Target.attachToTarget', { targetId: survivor, flatten: true });
+    await restartBridge();
+    await waitFor('extension on the restarted bridge', async () => bridgeLog.join('').includes('extension connected'));
+    const fresh = await BridgeClient.open();
+    const survivorAttached = async () => (await fresh.send('Target.getTargets')).targetInfos.find((target) => target.targetId === survivor)?.attached;
+    const released = await waitFor('the lost clients let go of their tabs', async () => (await survivorAttached()) === false).catch(async () => ({ attachedAfterRestart: await survivorAttached() }));
+    check("when the extension loses the bridge, its clients' tabs detach", released === true, released);
+    await fresh.send('Target.closeTarget', { targetId: survivor });
   },
   { browser: kind, bridgePort },
 );
