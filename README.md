@@ -104,7 +104,7 @@ await birdman.close(targetId);
 
 ## Tab lifecycle
 
-A tab that the orchestrator opens with `Target.createTarget` belongs to the grant. Releasing the grant (clicking the toolbar button again, navigating the orchestrator off its origin, or closing the orchestrator tab) closes every such tab that is still open. A tab closed with `Target.closeTarget` is not closed again. Tabs that the orchestrator only attaches to are detached and left open. Clicking the toolbar button on a tab that the grant opened keeps that tab: it becomes the orchestrator, and only the other tabs close.
+A tab that the orchestrator opens with `Target.createTarget`, sent to the browser or to an attached tab's session, belongs to the grant. Releasing the grant (clicking the toolbar button again, navigating the orchestrator off its origin, or closing the orchestrator tab) closes every such tab that is still open. A tab closed with `Target.closeTarget` is not closed again. Tabs that the orchestrator only attaches to are detached and left open. Clicking the toolbar button on a tab that the grant opened keeps that tab: it becomes the orchestrator, and only the other tabs close.
 
 ## Events for attached tabs
 
