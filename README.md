@@ -127,6 +127,8 @@ window.postMessage({ channel: 'birdman', direction: 'down', kind: 'message', mes
 
 Replies and events arrive as `{ channel: 'birdman', direction: 'up', kind, message }`, where `kind` is `ready`, `message`, `reset` or `closed`.
 
+A request whose `params` is present but not an object (`null`, an array, a string or a number) is answered with error `-32602`, and one whose `method`, or `sessionId` when present, is not a string with `-32600`, from the page and the bridge alike.
+
 Chrome carries these messages between the page and the extension as JSON of at most 64 MiB. A request it cannot carry (a `BigInt` parameter, or one over the limit) is answered with error `-32602`, and a reply over the limit with error `-32000`; the link stays open. An event over the limit is dropped.
 
 ## Loopback bridge

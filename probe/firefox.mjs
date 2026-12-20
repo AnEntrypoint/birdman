@@ -2,6 +2,7 @@ import { firstOrchestration, secondOrchestration, sharedChecks } from './orchest
 import { actionChecks, thirdOrchestration } from './actions.mjs';
 import { eventChecks, eventOrchestration } from './events.mjs';
 import { probe, releaseChecks, runner } from './kit.mjs';
+import { requestChecks, requestOrchestration } from './requests.mjs';
 
 const TOOLBAR_WIDGET_ID = 'birdman_lanmower-browser-action';
 
@@ -43,6 +44,7 @@ await probe(
     sharedChecks(check, server.origin, first, second);
     actionChecks(check, first, await run(thirdOrchestration, server.origin, first));
     eventChecks(check, await run(eventOrchestration, server.origin));
+    requestChecks(check, await run(requestOrchestration, server.origin));
 
     await clickToolbarButton();
     await releaseChecks(check, { evaluate, pageCount, baselinePages, observedFirst: true });

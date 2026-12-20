@@ -117,6 +117,14 @@ await probe(
     check('with no orchestrator tab the link receives Target.targetInfoChanged', changed, changed);
     const big = await client.raw('Runtime.evaluate', { expression: '"x".repeat(20000000)', returnByValue: true }, sessionId);
     check('a 20 MB reply crosses the bridge', big.result?.result?.value?.length === 20000000, big.error ?? big.result?.result?.value?.length);
+    const shapeCodes = {};
+    for (const [shape, params] of Object.entries({ null: null, array: [], string: 'x', number: 5 })) {
+      const replies = await Promise.all([client.raw('Target.createTarget', params), client.raw('Page.navigate', params, sessionId), client.raw('Browser.setDownloadBehavior', params)]);
+      shapeCodes[shape] = replies.map((reply) => reply.error?.code ?? reply.error ?? 'answered');
+    }
+    check('wrong-typed params answer -32602 on the link', Object.values(shapeCodes).flat().every((code) => code === -32602), shapeCodes);
+    const badSession = await client.raw('Runtime.evaluate', { expression: '1' }, 5);
+    check('a sessionId that is not a string answers -32600 on the link', badSession.error?.code === -32600, badSession);
 
     const demoUrl = `${server.origin}/demo/`;
     const demo = await page.open(demoUrl);

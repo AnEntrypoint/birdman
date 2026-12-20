@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
+import { requestError } from '../lib/protocol.js';
 
 const host = '127.0.0.1';
 const port = Number(process.env.BIRDMAN_BRIDGE_PORT || 19999);
@@ -147,8 +148,9 @@ const onClientText = (client, text) => {
     send(client, { error: { code: -32600, message: "Message must have an 'id' property" } });
     return;
   }
-  if (typeof msg.method !== 'string') {
-    send(client, { id: msg.id, error: { code: -32600, message: "Message must have a string 'method' property" } });
+  const invalid = requestError(msg);
+  if (invalid) {
+    send(client, { id: msg.id, error: invalid });
     return;
   }
   if (LOCAL_METHODS.has(msg.method)) {
