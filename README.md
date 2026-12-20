@@ -114,7 +114,7 @@ Attaching to a tab turns on its page events for the orchestrator, so the client 
 
 `Browser.getVersion`, `Target.getTargets`, `Target.getTargetInfo`, `Target.setDiscoverTargets`, `Target.setAutoAttach`, `Target.createTarget` (`url`, `newWindow`, `background`), `Target.closeTarget`, `Target.activateTarget`, `Target.attachToTarget`, `Target.detachFromTarget`, `Target.getBrowserContexts`.
 
-Targets are the browser's tabs, minus the orchestrator tab. A tab's session id is `birdman-tab-<tabId>`, so it stays valid when the orchestrator page reloads.
+Targets are the browser's tabs, minus the orchestrator tab and Birdman's own pages (its options page), which run with the extension's privileges. `Target.createTarget` and `Page.navigate` refuse a Birdman page URL with `-32602`, session commands to a tab that shows one are refused, and an attached tab that navigates to one is detached. A tab's session id is `birdman-tab-<tabId>`, so it stays valid when the orchestrator page reloads.
 
 ## Without the client
 
