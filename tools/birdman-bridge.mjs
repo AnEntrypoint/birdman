@@ -37,11 +37,21 @@ const upgrade = (req, socket, onText, onClose) => {
     'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n' +
       `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
   );
-  let buf = Buffer.alloc(0);
+  let chunks = [];
+  let buffered = 0;
+  let needed = 2;
   let parts = [];
   let msgOp = 1;
   socket.on('data', (chunk) => {
-    buf = Buffer.concat([buf, chunk]);
+    chunks.push(chunk);
+    buffered += chunk.length;
+    if (buffered < needed) return;
+    let buf = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, buffered);
+    const wait = (bytes) => {
+      chunks = [buf];
+      buffered = buf.length;
+      needed = bytes;
+    };
     while (buf.length >= 2) {
       const fin = (buf[0] & 0x80) !== 0;
       const op = buf[0] & 0x0f;
@@ -49,21 +59,23 @@ const upgrade = (req, socket, onText, onClose) => {
       let len = buf[1] & 0x7f;
       let off = 2;
       if (len === 126) {
-        if (buf.length < 4) return;
+        if (buf.length < 4) return wait(4);
         len = buf.readUInt16BE(2);
         off = 4;
       } else if (len === 127) {
-        if (buf.length < 10) return;
+        if (buf.length < 10) return wait(10);
         len = Number(buf.readBigUInt64BE(2));
         off = 10;
       }
       const maskLen = masked ? 4 : 0;
-      if (buf.length < off + maskLen + len) return;
+      if (buf.length < off + maskLen + len) return wait(off + maskLen + len);
       const mask = buf.subarray(off, off + maskLen);
       const payload = Buffer.from(buf.subarray(off + maskLen, off + maskLen + len));
       buf = buf.subarray(off + maskLen + len);
       if (masked) for (let i = 0; i < len; i++) payload[i] ^= mask[i % 4];
       if (op === 0x8) {
+        chunks = [];
+        needed = Infinity;
         socket.end(frame(8, Buffer.alloc(0)));
         return;
       }
@@ -79,6 +91,7 @@ const upgrade = (req, socket, onText, onClose) => {
       parts = [];
       if (msgOp === 1) onText(message.toString('utf8'));
     }
+    wait(2);
   });
   socket.on('close', onClose);
   socket.on('error', () => {});
