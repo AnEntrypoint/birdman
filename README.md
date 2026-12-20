@@ -81,8 +81,8 @@ await birdman.close(targetId);
 
 | Call | Result |
 | --- | --- |
-| `connect({ timeoutMs })` | a connected `Birdman` |
-| `birdman.send(method, params, sessionId)` | the CDP result, or a `BirdmanError` with the CDP `code` |
+| `connect({ timeoutMs, requestTimeoutMs })` | a connected `Birdman`; `timeoutMs` bounds the connection, `requestTimeoutMs` every request (none by default) |
+| `birdman.send(method, params, sessionId, { timeoutMs })` | the CDP result, or a `BirdmanError` with the CDP `code` |
 | `birdman.on(method, listener, sessionId)` / `onAny(listener)` | an unsubscribe function |
 | `birdman.onStateChange(listener)` | `ready`, `reset` (the link dropped and is reopening) or `closed` (the grant was released) |
 | `birdman.targets()` / `open(url, options)` / `close(targetId)` | shorthands over `Target.*` |
@@ -91,6 +91,8 @@ await birdman.close(targetId);
 | `session.evaluate(expression or function, ...args)` | the page's value; an exception becomes a `BirdmanError` |
 | `session.type(selector, text)`, `session.click(selector)`, `session.submit(selector, { confirm, timeoutMs })` | page actions, described below |
 | `birdman.transport()` | a raw string transport (`send`, `onmessage`, `onclose`, `close`) for a CDP library |
+
+Requests have no time limit by default, because a CDP call takes as long as the page makes it: `Runtime.evaluate` with `awaitPromise` waits for the page's promise, however long it takes. `connect({ requestTimeoutMs })` sets a limit for every request of that client, and the last argument of `send` (`session.send(method, params, { timeoutMs })` on a session) sets one for a single request, or lifts the client's with `Infinity`. A request with no answer within its limit rejects with a `BirdmanError` whose `code` is `TIMED_OUT` (`-32012`). The limit ends only the wait: the browser still carries the request out, and its late reply is dropped. A limit that is not a number above 0 and at most 2147483647, or `Infinity`, throws a `RangeError`. Browsers throttle timers in a background tab, so an orchestrator tab that is not in front may reject up to about a second late. `session.evaluate` and the page actions use the client's limit.
 
 `Browser.getVersion` reports `Chrome/<version>` or `Firefox/<version>` in `product`, which tells the page which backend it is talking to.
 

@@ -7,10 +7,12 @@ const POLL_INTERVAL_MS = 100;
 const ACTIVATE_TIMEOUT_MS = 3000;
 const FRAME_TIMEOUT_MS = 1000;
 const DELIVERY_TIMEOUT_MS = 1000;
+const MAX_TIMER_MS = 2 ** 31 - 1;
 const ERROR_SERVER = -32000;
 const ERROR_METHOD_NOT_FOUND = -32601;
 export const NOT_ACTIVE = -32010;
 export const NOT_INSTALLED = -32011;
+export const TIMED_OUT = -32012;
 
 export class BirdmanError extends Error {
   constructor({ code, message }) {
@@ -25,6 +27,10 @@ const failure = (message) => new BirdmanError({ code: ERROR_SERVER, message });
 const noElement = (selector) => failure(`No element matches ${selector}`);
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const isMissingMethod = (error) => error.code === ERROR_METHOD_NOT_FOUND;
+const requestTimeoutOf = (timeoutMs) => {
+  if (timeoutMs === undefined || timeoutMs === Infinity || (typeof timeoutMs === 'number' && timeoutMs > 0 && timeoutMs <= MAX_TIMER_MS)) return timeoutMs;
+  throw new RangeError(`A request timeout must be a number of milliseconds above 0 and at most ${MAX_TIMER_MS}, or Infinity; got ${String(timeoutMs)}`);
+};
 const matches = (value, pattern) => (pattern instanceof RegExp ? String(value).search(pattern) !== -1 : String(value).includes(pattern));
 
 export const matchesTarget = (target, { title, url } = {}) =>
@@ -124,8 +130,8 @@ export class BirdmanSession {
     this.sessionId = sessionId;
   }
 
-  send(method, params) {
-    return this.client.send(method, params, this.sessionId);
+  send(method, params, options) {
+    return this.client.send(method, params, this.sessionId, options);
   }
 
   on(method, listener) {
@@ -234,6 +240,8 @@ export class BirdmanSession {
 
 export class Birdman {
   #pending = new Map();
+  #abandoned = new Set();
+  #requestTimeoutMs;
   #messageListeners = new Set();
   #stateListeners = new Set();
   #transports = new Set();
@@ -242,7 +250,8 @@ export class Birdman {
 
   ready = false;
 
-  constructor() {
+  constructor({ requestTimeoutMs } = {}) {
+    this.#requestTimeoutMs = requestTimeoutOf(requestTimeoutMs);
     pageWindow.addEventListener('message', this.#receive);
   }
 
@@ -269,9 +278,11 @@ export class Birdman {
   };
 
   #route(message) {
+    if (this.#abandoned.delete(message.id)) return;
     const pending = this.#pending.get(message.id);
     if (pending) {
       this.#pending.delete(message.id);
+      clearTimeout(pending.timer);
       if (message.error) pending.reject(new BirdmanError(message.error));
       else pending.resolve(message.result);
       return;
@@ -283,7 +294,11 @@ export class Birdman {
   #failPending(reason) {
     const pending = [...this.#pending.values()];
     this.#pending.clear();
-    for (const { reject } of pending) reject(failure(reason));
+    this.#abandoned.clear();
+    for (const { reject, timer } of pending) {
+      clearTimeout(timer);
+      reject(failure(reason));
+    }
   }
 
   #unreachable() {
@@ -325,11 +340,23 @@ export class Birdman {
     });
   }
 
-  send(method, params = {}, sessionId) {
+  send(method, params = {}, sessionId, { timeoutMs = this.#requestTimeoutMs } = {}) {
     if (!this.ready) return Promise.reject(failure('Birdman is not connected'));
+    let limit;
+    try {
+      limit = requestTimeoutOf(timeoutMs);
+    } catch (error) {
+      return Promise.reject(error);
+    }
     const id = `birdman-${(sequence += 1)}`;
     return new Promise((resolve, reject) => {
-      this.#pending.set(id, { resolve, reject });
+      const expire = () => {
+        this.#pending.delete(id);
+        this.#abandoned.add(id);
+        reject(new BirdmanError({ code: TIMED_OUT, message: `${method} got no answer within ${limit} ms` }));
+      };
+      const timer = Number.isFinite(limit) ? setTimeout(expire, limit) : undefined;
+      this.#pending.set(id, { resolve, reject, timer });
       this.#post('message', { id, method, params, sessionId });
     });
   }
@@ -402,8 +429,8 @@ export class Birdman {
   }
 }
 
-export async function connect({ timeoutMs } = {}) {
-  const birdman = new Birdman();
+export async function connect({ timeoutMs, requestTimeoutMs } = {}) {
+  const birdman = new Birdman({ requestTimeoutMs });
   try {
     return await birdman.whenReady(timeoutMs);
   } catch (error) {
