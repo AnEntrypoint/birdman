@@ -60,7 +60,7 @@ This writes `.output/chrome-mv3` and `.output/firefox-mv2`, which you load as ab
 
 A page that Birdman is not active on answers `connect()` with error `-32010` ("activate Birdman on this tab"). A page with no Birdman at all gets `-32011`. To skip step 2 for a site you trust, list it under Birdman's options: a tab on a listed site becomes the orchestrator by itself when none is active, and when the orchestrator tab closes, an open listed tab takes over.
 
-Only one tab is the orchestrator at a time. The grant follows the tab across reloads and same-origin navigations, and is dropped when the tab closes or navigates to another origin. Every script running in the top frame of the orchestrator page can drive the browser, so grant it only to a page you trust.
+Only one tab is the orchestrator at a time. The grant follows the tab across reloads and same-origin navigations, and is dropped when the tab closes or navigates to another origin. A `file:` page, or any page whose origin is opaque, is same-origin only with itself: its grant follows reloads and fragment changes, and is dropped when the tab loads another document. Every script running in the top frame of the orchestrator page can drive the browser, so grant it only to a page you trust.
 
 ## Use from the orchestrator page
 

@@ -21,7 +21,7 @@ await probe('chrome', async ({ check, server, browser, serviceWorker, pageUrl, p
   await pageLoaded();
   await clickToolbarButton();
   const designated = await storedState((state) => state.orchestratorTabId !== null);
-  check('designate records the orchestrator origin', designated.orchestratorOrigin === server.origin, designated);
+  check('designate records the orchestrator origin', designated.orchestratorScope === server.origin, designated);
 
   const first = await run(firstOrchestration, server.origin);
   await browser.send('Page.reload', {}, orchestratorSession);
