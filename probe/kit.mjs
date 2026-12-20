@@ -1,15 +1,15 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startServer } from '../tools/serve.mjs';
+import { DEMO_DIRECTORIES, startServer } from '../tools/serve.mjs';
 import { Bidi, Cdp, createChecklist, waitFor } from './remote.mjs';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-const freePort = async () => {
+export const freePort = async () => {
   const reservation = createServer();
   await new Promise((resolve) => reservation.listen(0, '127.0.0.1', resolve));
   const { port } = reservation.address();
@@ -17,28 +17,42 @@ const freePort = async () => {
   return port;
 };
 
+const BUILT = { chrome: 'chrome-mv3', firefox: 'firefox-mv2' };
+const DEFAULT_BRIDGE = 'ws://127.0.0.1:19999/';
+
+const extensionWithBridgePort = async (built, copy, bridgePort) => {
+  await cp(built, copy, { recursive: true });
+  let patched = 0;
+  for (const entry of await readdir(copy, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.js')) continue;
+    const file = path.join(entry.parentPath, entry.name);
+    const text = await readFile(file, 'utf8');
+    if (!text.includes(DEFAULT_BRIDGE)) continue;
+    await writeFile(file, text.replaceAll(DEFAULT_BRIDGE, `ws://127.0.0.1:${bridgePort}/`));
+    patched += 1;
+  }
+  if (patched === 0) throw new Error(`No ${DEFAULT_BRIDGE} in ${built}`);
+  return copy;
+};
 
 const drivers = {
   chrome: {
-    spawnArgs: (profile, { headed }) => {
-      const extensionPath = process.env.EXTENSION_PATH ?? path.join(root, '.output', 'chrome-mv3');
-      return [
-        process.env.CHROME_PATH ?? 'chromium',
-        [
-          ...(headed ? [] : ['--headless=new']),
-          '--no-sandbox',
-          '--disable-gpu',
-          '--no-first-run',
-          '--remote-debugging-port=0',
-          `--user-data-dir=${profile}`,
-          `--load-extension=${extensionPath}`,
-          `--disable-extensions-except=${extensionPath}`,
-          '--disable-features=DisableLoadExtensionCommandLineSwitch',
-          'about:blank',
-        ],
-        process.env,
-      ];
-    },
+    spawnArgs: (profile, { headed, extensionPath }) => [
+      process.env.CHROME_PATH ?? 'chromium',
+      [
+        ...(headed ? [] : ['--headless=new']),
+        '--no-sandbox',
+        '--disable-gpu',
+        '--no-first-run',
+        '--remote-debugging-port=0',
+        `--user-data-dir=${profile}`,
+        `--load-extension=${extensionPath}`,
+        `--disable-extensions-except=${extensionPath}`,
+        '--disable-features=DisableLoadExtensionCommandLineSwitch',
+        'about:blank',
+      ],
+      process.env,
+    ],
     async connect({ profile }) {
       const [debugPort, browserPath] = await waitFor('DevToolsActivePort', async () => {
         const lines = (await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).trim().split('\n');
@@ -73,10 +87,10 @@ const drivers = {
       ['--headless', '--no-remote', '--profile', profile, '--remote-debugging-port', String(await freePort()), 'about:blank'],
       { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' },
     ],
-    async connect({ debugPort }) {
+    async connect({ debugPort, extensionPath }) {
       const browser = await waitFor('WebDriver BiDi', () => Bidi.open(`ws://127.0.0.1:${debugPort}/session`));
       await browser.send('session.new', { capabilities: {} });
-      await browser.send('webExtension.install', { extensionData: { type: 'path', path: path.join(root, '.output', 'firefox-mv2') } });
+      await browser.send('webExtension.install', { extensionData: { type: 'path', path: extensionPath } });
       return {
         browser,
         pageCount: async () => (await browser.send('browsingContext.getTree', {})).contexts.length,
@@ -86,11 +100,15 @@ const drivers = {
   },
 };
 
-export async function probe(tag, body, { browser: kind = 'chrome', servers = 1, headed = false } = {}) {
+export async function probe(tag, body, { browser: kind = 'chrome', servers = 1, headed = false, bridgePort } = {}) {
   const driver = drivers[kind];
-  const started = await Promise.all(Array.from({ length: servers }, () => startServer(root, 0)));
+  const started = await Promise.all(
+    Array.from({ length: servers }, () => startServer({ root, port: 0, directories: [...DEMO_DIRECTORIES, 'probe'] })),
+  );
   const profile = await mkdtemp(path.join(tmpdir(), `birdman-${tag}-`));
-  const [command, args, env] = await driver.spawnArgs(profile, { headed });
+  const built = (kind === 'chrome' && process.env.EXTENSION_PATH) || path.join(root, '.output', BUILT[kind]);
+  const extensionPath = bridgePort === undefined ? built : await extensionWithBridgePort(built, `${profile}-extension`, bridgePort);
+  const [command, args, env] = await driver.spawnArgs(profile, { headed, extensionPath });
   const debugPort = args.includes('--remote-debugging-port') ? args[args.indexOf('--remote-debugging-port') + 1] : null;
   const child = spawn(command, args, { stdio: 'ignore', detached: true, env });
   const spawned = new Promise((resolve, reject) => {
@@ -100,7 +118,7 @@ export async function probe(tag, body, { browser: kind = 'chrome', servers = 1, 
   const { check, report } = createChecklist();
   try {
     await spawned;
-    const session = await driver.connect({ profile, debugPort });
+    const session = await driver.connect({ profile, debugPort, extensionPath });
     await body({ check, servers: started, server: started[0], ...session });
   } catch (error) {
     check('probe ran to completion', false, error.message);
@@ -108,6 +126,7 @@ export async function probe(tag, body, { browser: kind = 'chrome', servers = 1, 
     if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
     await Promise.all(started.map((server) => server.close()));
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    if (extensionPath !== built) await rm(extensionPath, { recursive: true, force: true });
   }
   process.exit(report());
 }

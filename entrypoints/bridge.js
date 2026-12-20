@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 import { defineUnlistedScript } from 'wxt/utils/define-unlisted-script';
-import { CHANNEL } from '../lib/protocol.js';
+import { CHANNEL, ERROR_INVALID_PARAMS } from '../lib/protocol.js';
 
 export default defineUnlistedScript(() => {
   if (globalThis.birdmanBridge) {
@@ -50,8 +50,18 @@ export default defineUnlistedScript(() => {
     const data = event.data;
     if (data?.channel !== CHANNEL || data.direction !== 'down') return;
     if (data.kind === 'hello') wake();
-    if (data.kind === 'message' && ready) port.postMessage(data.message);
+    if (data.kind === 'message' && ready) relay(data.message);
   });
+
+  const relay = (message) => {
+    try {
+      port.postMessage(message);
+    } catch (error) {
+      if (message?.id === undefined) return;
+      const envelope = message.sessionId === undefined ? { id: message.id } : { id: message.id, sessionId: message.sessionId };
+      post('message', { ...envelope, error: { code: ERROR_INVALID_PARAMS, message: `The request cannot reach the extension: ${error.message}` } });
+    }
+  };
 
   globalThis.birdmanBridge = { wake };
   open();

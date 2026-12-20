@@ -60,7 +60,7 @@ This writes `.output/chrome-mv3` and `.output/firefox-mv2`, which you load as ab
 
 A page that Birdman is not active on answers `connect()` with error `-32010` ("activate Birdman on this tab"). A page with no Birdman at all gets `-32011`. To skip step 2 for a site you trust, list it under Birdman's options: a tab on a listed site becomes the orchestrator by itself when none is active, and when the orchestrator tab closes, an open listed tab takes over.
 
-Only one tab is the orchestrator at a time. The grant follows the tab across reloads and same-origin navigations, and is dropped when the tab closes or navigates to another origin. Every script running in the top frame of the orchestrator page can drive the browser, so grant it only to a page you trust.
+Only one tab is the orchestrator at a time. The grant follows the tab across reloads and same-origin navigations, and is dropped when the tab closes or navigates to another origin. A `file:` page, or any page whose origin is opaque, is same-origin only with itself: its grant follows reloads and fragment changes, and is dropped when the tab loads another document. Every script running in the top frame of the orchestrator page can drive the browser, so grant it only to a page you trust.
 
 ## Use from the orchestrator page
 
@@ -81,8 +81,8 @@ await birdman.close(targetId);
 
 | Call | Result |
 | --- | --- |
-| `connect({ timeoutMs })` | a connected `Birdman` |
-| `birdman.send(method, params, sessionId)` | the CDP result, or a `BirdmanError` with the CDP `code` |
+| `connect({ timeoutMs, requestTimeoutMs })` | a connected `Birdman`; `timeoutMs` bounds the connection, `requestTimeoutMs` every request (none by default) |
+| `birdman.send(method, params, sessionId, { timeoutMs })` | the CDP result, or a `BirdmanError` with the CDP `code` |
 | `birdman.on(method, listener, sessionId)` / `onAny(listener)` | an unsubscribe function |
 | `birdman.onStateChange(listener)` | `ready`, `reset` (the link dropped and is reopening) or `closed` (the grant was released) |
 | `birdman.targets()` / `open(url, options)` / `close(targetId)` | shorthands over `Target.*` |
@@ -91,6 +91,8 @@ await birdman.close(targetId);
 | `session.evaluate(expression or function, ...args)` | the page's value; an exception becomes a `BirdmanError` |
 | `session.type(selector, text)`, `session.click(selector)`, `session.submit(selector, { confirm, timeoutMs })` | page actions, described below |
 | `birdman.transport()` | a raw string transport (`send`, `onmessage`, `onclose`, `close`) for a CDP library |
+
+Requests have no time limit by default, because a CDP call takes as long as the page makes it: `Runtime.evaluate` with `awaitPromise` waits for the page's promise, however long it takes. `connect({ requestTimeoutMs })` sets a limit for every request of that client, and the last argument of `send` (`session.send(method, params, { timeoutMs })` on a session) sets one for a single request, or lifts the client's with `Infinity`. A request with no answer within its limit rejects with a `BirdmanError` whose `code` is `TIMED_OUT` (`-32012`). The limit ends only the wait: the browser still carries the request out, and its late reply is dropped. A limit that is not a number above 0 and at most 2147483647, or `Infinity`, throws a `RangeError`. Browsers throttle timers in a background tab, so an orchestrator tab that is not in front may reject up to about a second late. `session.evaluate` and the page actions use the client's limit.
 
 `Browser.getVersion` reports `Chrome/<version>` or `Firefox/<version>` in `product`, which tells the page which backend it is talking to.
 
@@ -104,7 +106,7 @@ await birdman.close(targetId);
 
 ## Tab lifecycle
 
-A tab that the orchestrator opens with `Target.createTarget` belongs to the grant. Releasing the grant (clicking the toolbar button again, navigating the orchestrator off its origin, or closing the orchestrator tab) closes every such tab that is still open. A tab closed with `Target.closeTarget` is not closed again. Tabs that the orchestrator only attaches to are detached and left open. Clicking the toolbar button on a tab that the grant opened keeps that tab: it becomes the orchestrator, and only the other tabs close.
+A tab that the orchestrator opens with `Target.createTarget`, sent to the browser or to an attached tab's session, belongs to the grant. Releasing the grant (clicking the toolbar button again, navigating the orchestrator off its origin, or closing the orchestrator tab) closes every such tab that is still open. A tab closed with `Target.closeTarget` is not closed again. Tabs that the orchestrator only attaches to are detached and left open. Clicking the toolbar button on a tab that the grant opened keeps that tab: it becomes the orchestrator, and only the other tabs close.
 
 ## Events for attached tabs
 
@@ -114,7 +116,7 @@ Attaching to a tab turns on its page events for the orchestrator, so the client 
 
 `Browser.getVersion`, `Target.getTargets`, `Target.getTargetInfo`, `Target.setDiscoverTargets`, `Target.setAutoAttach`, `Target.createTarget` (`url`, `newWindow`, `background`), `Target.closeTarget`, `Target.activateTarget`, `Target.attachToTarget`, `Target.detachFromTarget`, `Target.getBrowserContexts`.
 
-Targets are the browser's tabs, minus the orchestrator tab. A tab's session id is `birdman-tab-<tabId>`, so it stays valid when the orchestrator page reloads.
+Targets are the browser's tabs, minus the orchestrator tab and Birdman's own pages (its options page), which run with the extension's privileges. `Target.createTarget` and `Page.navigate` refuse a Birdman page URL with `-32602`, session commands to a tab that shows one are refused, and an attached tab that navigates to one is detached. A tab's session id is `birdman-tab-<tabId>`, so it stays valid when the orchestrator page reloads.
 
 ## Without the client
 
@@ -127,9 +129,15 @@ window.postMessage({ channel: 'birdman', direction: 'down', kind: 'message', mes
 
 Replies and events arrive as `{ channel: 'birdman', direction: 'up', kind, message }`, where `kind` is `ready`, `message`, `reset` or `closed`.
 
+A request whose `params` is present but not an object (`null`, an array, a string or a number) is answered with error `-32602`, and one whose `method`, or `sessionId` when present, is not a string with `-32600`, from the page and the bridge alike.
+
+Chrome carries these messages between the page and the extension as JSON of at most 64 MiB. A request it cannot carry (a `BigInt` parameter, or one over the limit) is answered with error `-32602`, and a reply over the limit with error `-32000`; the link stays open. An event over the limit is dropped.
+
 ## Loopback bridge
 
-Besides the orchestrator tab, the extension keeps trying to open `ws://127.0.0.1:19999/extension` and retries every two seconds. `node tools/birdman-bridge.mjs` listens there (`BIRDMAN_BRIDGE_PORT` changes the port) and relays CDP from any WebSocket client on `ws://127.0.0.1:19999/devtools/browser/birdman` to the extension; `/json/version` advertises that URL, and `Browser.setDownloadBehavior` is answered by the bridge itself. Requests on this link do not need an orchestrator tab: the same `Target.*` methods and session methods apply, and the orchestrator-tab exclusion from targets applies only while a tab holds the grant. The bridge refuses WebSocket upgrades that carry a web `Origin`, so a web page cannot reach it; whatever local process connects can drive the browser, so run the bridge only on a machine you trust.
+Besides the orchestrator tab, the extension keeps trying to open `ws://127.0.0.1:19999/extension` and retries every two seconds. `node tools/birdman-bridge.mjs` listens there (`BIRDMAN_BRIDGE_PORT` changes the port) and relays CDP from any WebSocket client on `ws://127.0.0.1:19999/devtools/browser/birdman` to the extension; `/json/version` advertises that URL, and `Browser.setDownloadBehavior` is answered by the bridge itself. Requests on this link do not need an orchestrator tab: the same `Target.*` methods, session methods and tab events apply, and the orchestrator-tab exclusion from targets applies only while a tab holds the grant. The orchestrator page and each bridge client keep their own attachments, sessions (child sessions included), `Target.setDiscoverTargets` and `Target.setAutoAttach`, and receive only the events of the tabs they attached: a session id that the page or another client attached answers `-32001` until this client attaches that tab itself, and releasing or moving the grant neither detaches a client's tabs nor closes the tabs a client opened. When a client disconnects, or the extension loses the bridge, the tabs that only that client held are detached and left open. Clients that attach the same tab share its session id and the tab's own debugger state: a domain that one enables or disables (`Page.disable`, `Runtime.enable`, a session-level `Target.setAutoAttach`) is enabled or disabled for every holder, and every holder receives that tab's events. The bridge refuses WebSocket upgrades that carry a web `Origin`, and any request whose `Host` is not `127.0.0.1`, `localhost` or `[::1]` with its port, so neither a web page nor a DNS-rebound name can reach it; whatever local process connects can drive the browser, so run the bridge only on a machine you trust.
+
+Between the bridge and the extension, each forwarded request carries `client`, an id the bridge gives each WebSocket client, and each event the extension sends for a client carries it back so that the bridge delivers it to that client alone. The bridge sends `{ bridge: 'clients', clients }` with the ids of its open clients when a client connects or disconnects and when the extension connects; the extension drops the state of every client not listed. A request without `client`, from an older bridge, uses one link shared by all its clients, and the bridge sends an event without `client` to every client.
 
 ## Layout
 
@@ -142,6 +150,6 @@ Besides the orchestrator tab, the extension keeps trying to open `ws://127.0.0.1
 
 ## Develop
 
-- `npm run demo` serves the repository and prints the URL of a small orchestrator page: `http://127.0.0.1:8787/demo/`, or a free port when 8787 is taken. `PORT` pins the port.
+- `npm run demo` serves `demo/` and `client/` on `127.0.0.1` and prints the URL of a small orchestrator page: `http://127.0.0.1:8787/demo/`, or a free port when 8787 is taken. `PORT` pins the port. It answers 404 for any other path and for any path segment that starts with a dot, and 403 to a request whose `Host` is not `127.0.0.1`, `localhost` or `[::1]` with its port. The probes serve `probe/` as well.
 - Release: push a tag `vX.Y.Z` that matches `package.json`. `.github/workflows/release.yml` builds both zips and publishes them as `birdman-chrome.zip` and `birdman-firefox.zip`, and the client alone as `birdman-client.js`.
 - `npm run probe` builds both targets, then drives each end to end in a headless browser. `CHROME_PATH` names a Chromium binary and `FIREFOX_PATH` a Firefox binary.

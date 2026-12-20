@@ -2,6 +2,7 @@ import { firstOrchestration, secondOrchestration, sharedChecks } from './orchest
 import { actionChecks, thirdOrchestration } from './actions.mjs';
 import { eventChecks, eventOrchestration } from './events.mjs';
 import { probe, releaseChecks, runner } from './kit.mjs';
+import { requestChecks, requestOrchestration } from './requests.mjs';
 import { waitFor } from './remote.mjs';
 
 await probe('chrome', async ({ check, server, browser, serviceWorker, pageUrl, pageCount, designate, loaded, open }) => {
@@ -21,7 +22,7 @@ await probe('chrome', async ({ check, server, browser, serviceWorker, pageUrl, p
   await pageLoaded();
   await clickToolbarButton();
   const designated = await storedState((state) => state.orchestratorTabId !== null);
-  check('designate records the orchestrator origin', designated.orchestratorOrigin === server.origin, designated);
+  check('designate records the orchestrator origin', designated.orchestratorScope === server.origin, designated);
 
   const first = await run(firstOrchestration, server.origin);
   await browser.send('Page.reload', {}, orchestratorSession);
@@ -32,9 +33,10 @@ await probe('chrome', async ({ check, server, browser, serviceWorker, pageUrl, p
   sharedChecks(check, server.origin, first, second);
   actionChecks(check, first, await run(thirdOrchestration, server.origin, first));
   eventChecks(check, await run(eventOrchestration, server.origin));
+  requestChecks(check, await run(requestOrchestration, server.origin));
 
   await clickToolbarButton();
   const released = await storedState((state) => state.orchestratorTabId === null);
-  check('release detaches every tab', released.attachedTabIds.length === 0, released.attachedTabIds);
+  check('release detaches every tab', released.links.page.attachedTabIds.length === 0, released.links.page.attachedTabIds);
   await releaseChecks(check, { evaluate, pageCount, baselinePages });
 });

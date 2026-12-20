@@ -2,6 +2,7 @@ import { firstOrchestration, secondOrchestration, sharedChecks } from './orchest
 import { actionChecks, thirdOrchestration } from './actions.mjs';
 import { eventChecks, eventOrchestration } from './events.mjs';
 import { probe, releaseChecks, runner } from './kit.mjs';
+import { requestChecks, requestOrchestration } from './requests.mjs';
 
 const TOOLBAR_WIDGET_ID = 'birdman_lanmower-browser-action';
 
@@ -12,8 +13,9 @@ await probe(
     await browser.send('browsingContext.navigate', { context: orchestrator, url: `${server.origin}/demo/`, wait: 'complete' });
     const baselinePages = await pageCount();
     const windowContext = await toolbarWindow();
-    const clickToolbarButton = () =>
-      browser.evaluate(
+    const clickToolbarButton = async () => {
+      await browser.send('browsingContext.activate', { context: orchestrator });
+      return browser.evaluate(
         windowContext,
         `(() => {
         const item = CustomizableUI.getWidget(${JSON.stringify(TOOLBAR_WIDGET_ID)}).forWindow(window).node;
@@ -22,6 +24,7 @@ await probe(
         return item.id;
       })()`,
       );
+    };
     const evaluate = (expression) => browser.evaluate(orchestrator, expression);
     const run = runner(evaluate);
 
@@ -41,6 +44,7 @@ await probe(
     sharedChecks(check, server.origin, first, second);
     actionChecks(check, first, await run(thirdOrchestration, server.origin, first));
     eventChecks(check, await run(eventOrchestration, server.origin));
+    requestChecks(check, await run(requestOrchestration, server.origin));
 
     await clickToolbarButton();
     await releaseChecks(check, { evaluate, pageCount, baselinePages, observedFirst: true });
