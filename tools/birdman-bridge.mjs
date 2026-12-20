@@ -169,9 +169,13 @@ const json = (res, body) => {
   res.end(JSON.stringify(body));
 };
 
+const pathOf = (req) => (URL.canParse(req.url, 'http://bridge') ? new URL(req.url, 'http://bridge').pathname : null);
+
 const server = http.createServer((req, res) => {
-  const path = new URL(req.url, 'http://bridge').pathname.replace(/\/$/, '');
-  if (req.method === 'GET' && path === '/json/version') {
+  const path = pathOf(req)?.replace(/\/$/, '');
+  if (path === undefined) {
+    res.writeHead(400).end();
+  } else if (req.method === 'GET' && path === '/json/version') {
     json(res, { Browser: 'birdman', webSocketDebuggerUrl: `ws://${host}:${port}/devtools/browser/birdman` });
   } else if (req.method === 'GET' && path === '/json/list') {
     json(res, []);
@@ -183,7 +187,11 @@ const server = http.createServer((req, res) => {
 const EXTENSION_ORIGIN = /^(chrome|moz)-extension:\/\//;
 
 server.on('upgrade', (req, socket) => {
-  const path = new URL(req.url, 'http://bridge').pathname;
+  const path = pathOf(req);
+  if (path === null) {
+    socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+    return;
+  }
   const { origin } = req.headers;
   const allowed = origin === undefined || (path === '/extension' && EXTENSION_ORIGIN.test(origin));
   if (!allowed) {
