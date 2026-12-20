@@ -12,8 +12,9 @@ await probe(
     await browser.send('browsingContext.navigate', { context: orchestrator, url: `${server.origin}/demo/`, wait: 'complete' });
     const baselinePages = await pageCount();
     const windowContext = await toolbarWindow();
-    const clickToolbarButton = () =>
-      browser.evaluate(
+    const clickToolbarButton = async () => {
+      await browser.send('browsingContext.activate', { context: orchestrator });
+      return browser.evaluate(
         windowContext,
         `(() => {
         const item = CustomizableUI.getWidget(${JSON.stringify(TOOLBAR_WIDGET_ID)}).forWindow(window).node;
@@ -22,6 +23,7 @@ await probe(
         return item.id;
       })()`,
       );
+    };
     const evaluate = (expression) => browser.evaluate(orchestrator, expression);
     const run = runner(evaluate);
 
