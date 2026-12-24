@@ -30,7 +30,7 @@ const showRemote = (state) => {
   invite.value = state?.invite ?? '';
   document.getElementById('share').disabled = sharing;
   document.getElementById('revoke').disabled = !sharing;
-  if (document.activeElement !== turnField) turnField.value = state?.turn ?? '';
+  if (state?.turn !== undefined && document.activeElement !== turnField) turnField.value = state.turn;
   if (state?.failure) remoteStatus.textContent = state.failure;
   else if (!sharing) remoteStatus.textContent = 'Not shared';
   else if (state.relayed) remoteStatus.textContent = `WARNING: RELAYED. No direct route exists, so ${state.relayed} connection(s) pass through a TURN server.`;
