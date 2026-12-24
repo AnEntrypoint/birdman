@@ -4,14 +4,49 @@ on:
     branches: [main]
   pull_request:
 jobs:
-  build:
+  test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
+      - run: npm test
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
       - run: npm run build
       - run: npm run zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: birdman-zips
+          path: .output/*.zip
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx -y playwright@1.61.1 install --with-deps chromium
+      - name: Install Firefox
+        run: |
+          mkdir -p "$HOME/.cache/birdman-firefox"
+          curl -sSL --max-time 300 'https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US' | tar -xJ -C "$HOME/.cache/birdman-firefox"
+      - name: Run the probes
+        run: |
+          export CHROME_PATH="$(find "$HOME/.cache/ms-playwright" -type f -name chrome -path '*chrome-linux*' | head -1)"
+          xvfb-run -a npm run probe

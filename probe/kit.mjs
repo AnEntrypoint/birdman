@@ -37,10 +37,9 @@ const extensionWithBridgePort = async (built, copy, bridgePort) => {
 
 const drivers = {
   chrome: {
-    spawnArgs: (profile, { headed, extensionPath }) => [
+    spawnArgs: (profile, { extensionPath }) => [
       process.env.CHROME_PATH ?? 'chromium',
       [
-        ...(headed ? [] : ['--headless=new']),
         '--no-sandbox',
         '--disable-gpu',
         '--no-first-run',
@@ -84,7 +83,7 @@ const drivers = {
   firefox: {
     spawnArgs: async (profile) => [
       process.env.FIREFOX_PATH ?? path.join(homedir(), '.cache', 'birdman-firefox', 'firefox', 'firefox'),
-      ['--headless', '--no-remote', '--profile', profile, '--remote-debugging-port', String(await freePort()), 'about:blank'],
+      ['--no-remote', '--profile', profile, '--remote-debugging-port', String(await freePort()), 'about:blank'],
       { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' },
     ],
     async connect({ debugPort, extensionPath }) {
@@ -100,7 +99,7 @@ const drivers = {
   },
 };
 
-export async function probe(tag, body, { browser: kind = 'chrome', servers = 1, headed = false, bridgePort } = {}) {
+export async function probe(tag, body, { browser: kind = 'chrome', servers = 1, bridgePort } = {}) {
   const driver = drivers[kind];
   const started = await Promise.all(
     Array.from({ length: servers }, () => startServer({ root, port: 0, directories: [...DEMO_DIRECTORIES, 'probe'] })),
@@ -108,7 +107,7 @@ export async function probe(tag, body, { browser: kind = 'chrome', servers = 1, 
   const profile = await mkdtemp(path.join(tmpdir(), `birdman-${tag}-`));
   const built = (kind === 'chrome' && process.env.EXTENSION_PATH) || path.join(root, '.output', BUILT[kind]);
   const extensionPath = bridgePort === undefined ? built : await extensionWithBridgePort(built, `${profile}-extension`, bridgePort);
-  const [command, args, env] = await driver.spawnArgs(profile, { headed, extensionPath });
+  const [command, args, env] = await driver.spawnArgs(profile, { extensionPath });
   const debugPort = args.includes('--remote-debugging-port') ? args[args.indexOf('--remote-debugging-port') + 1] : null;
   const child = spawn(command, args, { stdio: 'ignore', detached: true, env });
   const spawned = new Promise((resolve, reject) => {

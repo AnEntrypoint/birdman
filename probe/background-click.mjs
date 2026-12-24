@@ -76,5 +76,4 @@ await probe(
     check('a click on a tab that stays hidden fails instead of reporting activation', /could not be brought to the front/.test(run.unshown.error ?? '') && run.unshownClicks === '0', run);
     check('a click that the page never receives fails instead of reporting success', /received no click event/.test(run.dropped.error ?? '') && run.droppedClicks === '0', run);
   },
-  { headed: true },
 );

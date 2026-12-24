@@ -19,3 +19,24 @@ document.getElementById('save').addEventListener('click', async () => {
   field.value = origins.join('\n');
   status.textContent = rejected ? `Saved ${origins.length}; ${rejected} line(s) ignored` : `Saved ${origins.length}`;
 });
+
+const invite = document.getElementById('invite');
+const remoteStatus = document.getElementById('remote-status');
+
+const showRemote = (state) => {
+  const sharing = Boolean(state?.invite);
+  invite.value = state?.invite ?? '';
+  document.getElementById('share').disabled = sharing;
+  document.getElementById('revoke').disabled = !sharing;
+  if (state?.failure) remoteStatus.textContent = state.failure;
+  else if (!sharing) remoteStatus.textContent = 'Not shared';
+  else if (state.relayed) remoteStatus.textContent = `WARNING: RELAYED. No direct route exists, so ${state.relayed} connection(s) pass through a TURN server.`;
+  else remoteStatus.textContent = state.controllers ? `Being controlled (${state.controllers} connected)` : 'Shared, no one connected';
+};
+
+const remote = async (action) => showRemote(await browser.runtime.sendMessage({ birdmanRemote: action }));
+
+document.getElementById('share').addEventListener('click', () => remote('share'));
+document.getElementById('revoke').addEventListener('click', () => remote('revoke'));
+remote('status');
+setInterval(() => remote('status'), 1000);

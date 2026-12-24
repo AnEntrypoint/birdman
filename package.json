@@ -1,9 +1,9 @@
 {
   "name": "birdman",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
-  "description": "Browser extension that lets one tab orchestrate the rest of the browser through the Chrome DevTools Protocol.",
+  "description": "Browser extension that lets one tab, or a paired command line on another machine, drive the browser through the Chrome DevTools Protocol.",
   "scripts": {
     "dev": "wxt",
     "dev:firefox": "wxt -b firefox",
@@ -17,9 +17,28 @@
     "probe:background-click": "node probe/background-click.mjs",
     "probe:bridge": "node probe/bridge.mjs chrome && node probe/bridge.mjs firefox",
     "probe": "npm run build && npm run probe:chrome && npm run probe:firefox && npm run probe:regressions && npm run probe:activation && npm run probe:background-click && npm run probe:bridge",
-    "postinstall": "wxt prepare"
+    "test": "node --test --test-force-exit --test-timeout=240000 test/*.test.mjs",
+    "probe:remote-control": "node probe/remote-control.mjs"
   },
   "devDependencies": {
-    "wxt": "^0.21.5"
+    "wxt": "^0.21.5",
+    "ws": "8.23.1"
+  },
+  "bin": {
+    "birdman": "cli/birdman.mjs"
+  },
+  "files": [
+    "cli",
+    "client/birdman.js",
+    "lib"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "nostr-tools": "2.23.9",
+    "sharesies": "git+https://github.com/AnEntrypoint/sharesies.git#8c86e3b71e18d4ca6c2bcb28ce7cffdb21032165",
+    "wireweave": "git+https://github.com/AnEntrypoint/wireweave.git#dbb2d714976c02e28ec7824494b2d51777632bf7",
+    "xstate": "5.32.4"
   }
 }

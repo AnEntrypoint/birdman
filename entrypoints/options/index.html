@@ -18,6 +18,15 @@
     <label for="origins">Sites, one per line, for example https://example.com</label>
     <textarea id="origins"></textarea>
     <p><button id="save">Save</button> <span id="status"></span></p>
+    <h2>Remote control</h2>
+    <p>
+      Sharing lets a command line that holds the invite drive every tab of this browser from another machine. Treat the
+      invite like a password. The toolbar badge reads SH while sharing and RC while a controller is connected, and
+      clicking the toolbar button then revokes the invite.
+    </p>
+    <p><button id="share">Share this browser</button> <button id="revoke">Stop sharing</button> <span id="remote-status"></span></p>
+    <label for="invite">Invite</label>
+    <textarea id="invite" readonly></textarea>
     <script type="module" src="./main.js"></script>
   </body>
 </html>

@@ -112,6 +112,56 @@ A tab that the orchestrator opens with `Target.createTarget`, sent to the browse
 
 Attaching to a tab turns on its page events for the orchestrator, so the client does not need `Page.enable`: `Page.frameNavigated`, `Page.domContentEventFired` and `Page.loadEventFired` arrive with that tab's session id. Each attached tab's title or URL changes arrive as `Target.targetInfoChanged`, and closing an attached tab sends `Target.targetDestroyed`. These two events reach the client whether or not `Target.setDiscoverTargets` is on, and a tab that was attached during a grant still sends `Target.targetDestroyed` after the client detached it. Page events stop when the client sends `Page.disable`. Chrome and Firefox send the same events; Firefox's page events come from `webNavigation`, its target events from `tabs.onUpdated` and `tabs.onRemoved`.
 
+## Remote control from the command line
+
+A command line on another machine can drive this browser. The connection is peer to peer: no ports, no server, nothing to set up.
+
+1. In the browser, open Birdman's options (right-click the toolbar button, **Options**) and click **Share this browser**. Copy the invite. Treat it like a password: whoever holds it can drive every tab.
+2. On the other machine (Node 22 or later):
+
+```sh
+npx -p github:AnEntrypoint/birdman birdman pair   # paste the invite, it is not echoed
+npx -p github:AnEntrypoint/birdman birdman tabs
+```
+
+The invite is stored in `~/.birdman/remote.json` (mode 0600; `BIRDMAN_HOME` moves it). `birdman unpair` forgets it.
+
+| Command | What it does |
+| --- | --- |
+| `tabs` | list tabs: id, title, URL |
+| `open <url> [--new-window]`, `close <tab>`, `activate <tab>` | open, close, bring to front |
+| `eval <tab> <expression>` | print the value |
+| `click <tab> <selector>`, `type <tab> <selector> <text>`, `submit <tab> <selector>` | the page actions above |
+| `screenshot <tab> [file.png]` | save a screenshot |
+| `cdp <method> [json] [--tab <tab>]` | raw CDP (Chromium: every method; Firefox: the emulated set) |
+| `attach <tab>` | stay connected to one tab; the commands above then drop the `<tab>` argument |
+| `shell` | stay connected and read commands from a prompt or a pipe |
+
+`<tab>` is a target id, or part of the tab's title or URL. Tabs opened from the command line stay open when it disconnects.
+
+The toolbar badge reads `SH` while the browser is shared and `RC` while a controller is connected. Clicking the toolbar button while `RC` (or `RLY`) is showing revokes the invite at once; **Stop sharing** in the options does the same at any time. A wrong or revoked invite gets no connection at all.
+
+### Networking
+
+The two ends find each other through public nostr relays, which carry only encrypted negotiation messages: no address is readable on a relay and no command or page data ever goes through one. Commands and replies travel over a direct WebRTC data channel.
+
+**Direct first, relay only as a last resort.** The command line tries a direct connection twice, on fresh ports. A TURN relay is used only if both fail and you have configured one, in `~/.birdman/turn.json` (mode 0600) or the file named by `BIRDMAN_TURN_FILE`:
+
+```json
+{ "url": "turn:turn.example.org:3478", "username": "name", "password": "secret" }
+```
+
+When a relay is in use the command line prints `WARNING: RELAYED CONNECTION`, the browser badge reads `RLY` and the options page says so; a `shell` or `attach` keeps trying a direct connection once a minute and moves back to it when one works. With no TURN server configured nothing is ever relayed, and a connection that cannot be made directly fails with the reason. Birdman ships no TURN server.
+
+| Measure to connect directly | Used | Where not |
+| --- | --- | --- |
+| Three STUN servers, host and server-reflexive candidates, IPv4 and IPv6 | yes, both ends | |
+| mDNS host candidates | the browser offers them | the command line resolves them only where the system resolves `.local` names |
+| UPnP, NAT-PMP and PCP port mapping | command line | browsers cannot open router ports |
+| Trickle candidates, several signalling relays, offer retries, ICE restart, automatic reconnect | yes (wireweave) | |
+| ICE over TCP | no | the command line's WebRTC library is UDP only |
+| Port prediction for symmetric NAT | no | neither a browser nor the library exposes it |
+
 ## Browser-level methods
 
 `Browser.getVersion`, `Target.getTargets`, `Target.getTargetInfo`, `Target.setDiscoverTargets`, `Target.setAutoAttach`, `Target.createTarget` (`url`, `newWindow`, `background`), `Target.closeTarget`, `Target.activateTarget`, `Target.attachToTarget`, `Target.detachFromTarget`, `Target.getBrowserContexts`.

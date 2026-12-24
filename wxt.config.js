@@ -12,7 +12,7 @@ const browserSpecificManifest = {
     },
   },
   chromium: {
-    permissions: ['debugger', 'tabs', 'scripting', 'storage'],
+    permissions: ['debugger', 'tabs', 'scripting', 'storage', 'offscreen'],
     minimum_chrome_version: '118',
   },
 };
