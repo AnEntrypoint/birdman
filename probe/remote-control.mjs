@@ -127,11 +127,12 @@ await probe('remote-control', async ({ check, browser, serviceWorker, server }) 
     await serviceWorker('chrome.runtime.reload()').catch(() => {});
     await pause(3000);
     let again = 'no answer';
-    for (let attempt = 0; attempt < 12 && !/^[0-9A-F]|birdman|options/m.test(again); attempt += 1) {
+    const listing = (text) => /https?:|chrome|about/.test(text) && !text.startsWith('error');
+    for (let attempt = 0; attempt < 12 && !listing(again); attempt += 1) {
       await pause(3000);
       again = await held.run('tabs', /https?:|chrome|about/, 8000);
     }
-    check('the connection comes back by itself after the extension restarts', !/^error|no answer/.test(again), again.slice(0, 300));
+    check('the connection comes back by itself after the extension restarts', listing(again), again.slice(0, 300));
 
     const workerAgain = await waitFor('restarted service worker', () => browser.extensionWorker('Birdman'));
     const inWorker = (expression) => browser.evaluate(workerAgain, expression);
@@ -145,18 +146,17 @@ await probe('remote-control', async ({ check, browser, serviceWorker, server }) 
     const reused = await cli(['tabs']);
     check('the revoked invite gets nothing', reused.code !== 0 && reused.out === '' && !leaks(reused), { code: reused.code, err: reused.err });
 
-    await serviceWorker("chrome.tabs.create({ url: chrome.runtime.getURL('options.html') }).then(() => true)").catch(() => inWorker("chrome.tabs.create({ url: chrome.runtime.getURL('options.html') }).then(() => true)"));
+    await inWorker("chrome.tabs.create({ url: chrome.runtime.getURL('options.html') }).then(() => true)");
     check('the command line output never carries the invite', !leaks(paired) && !leaks(route) && !leaks(listed), true);
 
     const [seed, hostKey] = invite.split('.');
-    const shared = await inWorker("chrome.tabs.query({}).then((tabs) => tabs.map((tab) => tab.url))");
     const secondOptions = await waitFor('options target', async () =>
       (await browser.send('Target.getTargets')).targetInfos.find((target) => target.url.endsWith('/options.html'))?.targetId);
     const page = await browser.attach(secondOptions);
     await browser.evaluate(page, "document.getElementById('share').click()");
     const fresh = await waitFor('new invite', async () => (await browser.evaluate(page, "document.getElementById('invite').value")) || null);
     const [freshSeed, freshHost] = fresh.split('.');
-    check('sharing again makes a new invite', freshSeed !== seed && freshHost !== hostKey, { tabs: shared.length });
+    check('sharing again makes a new invite', freshSeed !== seed && freshHost !== hostKey, true);
     const wrong = `${freshSeed.slice(0, -1)}${freshSeed.endsWith('0') ? '1' : '0'}.${freshHost}`;
     const refused = await cli(['pair'], `${wrong}\n`);
     check('a wrong invite gets nothing', refused.code !== 0 && !/paired/.test(refused.out), { code: refused.code, err: refused.err });
