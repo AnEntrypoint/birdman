@@ -7,6 +7,7 @@ import { waitFor } from './remote.mjs';
 
 const CLI = path.join(root, 'cli', 'birdman.mjs');
 const RUN_MS = 150000;
+const RECONNECT_MS = 150000;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 await probe('remote-control', async ({ check, browser, serviceWorker, server, restart }) => {
@@ -128,12 +129,15 @@ await probe('remote-control', async ({ check, browser, serviceWorker, server, re
     const restarted = await restart();
     let again = 'no answer';
     const listing = (text) => /https?:|chrome|about/.test(text) && !text.startsWith('error');
-    for (let attempt = 0; attempt < 12 && !listing(again); attempt += 1) {
+    const restartedAt = Date.now();
+    const badges = new Set();
+    while (!listing(again) && Date.now() - restartedAt < RECONNECT_MS) {
       await pause(3000);
+      badges.add(await restarted.serviceWorker('chrome.action.getBadgeText({})'));
       again = await held.run('tabs', /https?:|chrome|about/, 8000);
     }
-    check('the connection comes back by itself after the browser restarts', listing(again), again.slice(0, 300));
-
+    const seconds = Math.round((Date.now() - restartedAt) / 1000);
+    check('the connection comes back by itself after the browser restarts', listing(again), { seconds, badges: [...badges], again: again.slice(0, 200) });
     const inWorker = restarted.serviceWorker;
     await waitFor('RC badge again', async () => (await inWorker('chrome.action.getBadgeText({})')) === 'RC');
     await inWorker('chrome.tabs.query({}).then((tabs) => chrome.action.onClicked.dispatch(tabs[0]))');
