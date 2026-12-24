@@ -13,6 +13,7 @@ const PAIR_SETTLE_MS = 1500;
 const USAGE = `usage: birdman <command>
   pair                                read an invite from standard input and remember it
   unpair                              forget the invite
+  status                              how this connection is routed
   tabs                                list tabs
   open <url> [--new-window]           open a tab
   close <tab>                         close a tab
@@ -186,7 +187,8 @@ async function connectBrowser(invite) {
   }
   const { connect } = await import('../client/birdman.js');
   const birdman = await connect({ timeoutMs: CONNECT_TIMEOUT_MS, requestTimeoutMs: REQUEST_TIMEOUT_MS });
-  return { birdman, close };
+  const status = () => ({ ...describeSelectedCandidatePair(active.transport.session.peers.get(invite.hostKey)?.pc), portMapping: connector.mapping.method ?? connector.mapping.reason });
+  return { birdman, close, status };
 }
 
 function explain(error, mapping) {
@@ -226,7 +228,7 @@ function parse(words, flags) {
   return { options, positional };
 }
 
-function commands(birdman, current) {
+function commands(birdman, current, status) {
   const need = (value, what) => {
     if (value === undefined) throw new UsageError(`Missing ${what}. Run: birdman help`);
     return value;
@@ -236,6 +238,9 @@ function commands(birdman, current) {
     return birdman.attach(tab.targetId);
   };
   return {
+    async status() {
+      print(status());
+    },
     async tabs() {
       const tabs = await birdman.targets();
       print(tabs.map((tab) => `${tab.targetId}  ${tab.title}  ${tab.url}`).join('\n'));
@@ -293,8 +298,8 @@ function commands(birdman, current) {
 const tokenize = (line) => [...line.matchAll(/"((?:\\.|[^"\\])*)"|'([^']*)'|(\S+)/g)].map(([, quoted, literal, bare]) =>
   quoted !== undefined ? JSON.parse(`"${quoted}"`) : (literal ?? bare));
 
-async function interactive(birdman, current) {
-  const table = commands(birdman, current);
+async function interactive(birdman, current, status) {
+  const table = commands(birdman, current, status);
   const lines = createInterface({ input: process.stdin, output: process.stdout, terminal: process.stdin.isTTY });
   const prompt = current ? 'birdman(tab)> ' : 'birdman> ';
   if (process.stdin.isTTY) {
@@ -322,7 +327,7 @@ async function interactive(birdman, current) {
 async function withBrowser(invite, task) {
   const connection = await connectBrowser(invite);
   try {
-    await task(connection.birdman);
+    await task(connection.birdman, connection.status);
   } finally {
     await connection.close();
   }
@@ -345,18 +350,18 @@ async function main([command = 'help', ...words]) {
     return print('paired');
   }
   const invite = await savedInvite();
-  if (command === 'shell') return withBrowser(invite, (birdman) => interactive(birdman, null));
+  if (command === 'shell') return withBrowser(invite, (birdman, status) => interactive(birdman, null, status));
   if (command === 'attach') {
     if (words[0] === undefined) throw new UsageError('Missing <tab>. Run: birdman help');
-    return withBrowser(invite, async (birdman) => {
+    return withBrowser(invite, async (birdman, status) => {
       const tab = await resolveTab(birdman, words[0]);
       await birdman.attach(tab.targetId);
       print(`attached to ${tab.title} ${tab.url}`);
-      await interactive(birdman, tab);
+      await interactive(birdman, tab, status);
     });
   }
   if (!Object.hasOwn(commands(null, null), command)) throw new UsageError(USAGE);
-  await withBrowser(invite, (birdman) => commands(birdman, null)[command]([...words]));
+  await withBrowser(invite, (birdman, status) => commands(birdman, null, status)[command]([...words]));
 }
 
 main(process.argv.slice(2)).then(

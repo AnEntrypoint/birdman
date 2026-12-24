@@ -128,6 +128,7 @@ The invite is stored in `~/.birdman/remote.json` (mode 0600; `BIRDMAN_HOME` move
 
 | Command | What it does |
 | --- | --- |
+| `status` | the selected connection route, whether it is relayed, and the port mapping |
 | `tabs` | list tabs: id, title, URL |
 | `open <url> [--new-window]`, `close <tab>`, `activate <tab>` | open, close, bring to front |
 | `eval <tab> <expression>` | print the value |
