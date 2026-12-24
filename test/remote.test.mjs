@@ -4,10 +4,10 @@ import { randomBytes } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { verifyEvent } from 'nostr-tools';
 import { EphemeralRelay } from 'wireweave/ephemeral-relay';
-import { createRtcTransport } from 'sharesies/src/rtc-node.js';
+import { createNodeTransport } from '../lib/node-transport.js';
 import { startRemoteHost } from '../lib/remote-host.js';
 import { startRemoteGuest } from '../lib/remote-guest.js';
-import { NAMESPACE, lineChunks, lineReader } from '../lib/remote-link.js';
+import { lineChunks, lineReader } from '../lib/remote-link.js';
 
 const QUIET_MS = 12000;
 let relay;
@@ -25,8 +25,7 @@ after(async () => {
   relay.wss.close();
 });
 
-const transport = (secretKey) =>
-  createRtcTransport({ namespace: NAMESPACE, relays, iceServers: [], ...(secretKey ? { signalingSeed: secretKey } : {}) });
+const transport = (secretKey) => createNodeTransport({ relays, stun: [], portMapper: null, secretKey });
 
 const hex = () => randomBytes(32).toString('hex');
 
@@ -57,6 +56,7 @@ async function share(seed, onMessage) {
 }
 
 async function join(seed, hostKey) {
+  const made = await transport();
   let ready;
   let refused;
   const messages = [];
@@ -68,7 +68,7 @@ async function join(seed, hostKey) {
     messages,
   };
   const guest = await startRemoteGuest({
-    transport: await transport(),
+    transport: made,
     invite: { seed, hostKey },
     onReady: () => ready(),
     onLost() {},
@@ -79,7 +79,7 @@ async function join(seed, hostKey) {
     },
   });
   running.push(() => guest.close());
-  return { ...joined, guest };
+  return { ...joined, guest, key: made.auth.pubkey, session: made.session };
 }
 
 test('line framing splits and joins large messages', () => {
@@ -120,4 +120,34 @@ test('a revoked invite gets nothing', async () => {
   await host.stop();
   const guest = await join(seed, host.hostKey);
   assert.equal(await silent(Promise.race([guest.ready, guest.refused])), 'silent');
+});
+
+const linked = async (session, key, ms = 60000) => {
+  for (let waited = 0; waited < ms; waited += 250) {
+    if (session.peers.get(key)?.pc?.connectionState === 'connected') return true;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  return false;
+};
+
+test('controllers holding the invite link to each other so one can forward for another, strangers do not', async () => {
+  const seed = hex();
+  const { host } = await share(seed);
+  const first = await join(seed, host.hostKey);
+  const second = await join(seed, host.hostKey);
+  await within(60000, Promise.all([first.ready, second.ready]), 'both ready');
+  assert.equal(await linked(first.session, second.key), true);
+  assert.equal(await linked(second.session, first.key), true);
+  const stranger = await join(hex(), host.hostKey);
+  assert.equal(await linked(first.session, stranger.key, QUIET_MS), false);
+  assert.equal(host.peers().length, 2);
+  assert.equal(first.guest.path().path, 'direct');
+});
+
+test('a TURN server is offered to no connection before direct has failed', async () => {
+  const made = await createNodeTransport({ relays, portMapper: null, turn: { urls: ['turn:192.0.2.1:3478'], username: 'u', password: 'p' } });
+  running.push(() => made.relayPool.disconnect());
+  const offered = made.session.links.routes.iceServers('a'.repeat(64)).flatMap(({ urls }) => [].concat(urls));
+  assert.ok(offered.length > 0);
+  assert.ok(offered.every((url) => url.startsWith('stun:')));
 });

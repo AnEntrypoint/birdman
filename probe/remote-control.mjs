@@ -85,7 +85,7 @@ await probe('remote-control', async ({ check, browser, serviceWorker, server }) 
 
     const route = await cli(['status']);
     const status = route.code === 0 ? JSON.parse(route.out) : null;
-    check('the selected route is direct', status !== null && status.relayed === false, { route: route.out, err: route.err });
+    check('the selected route is direct', status !== null && status.path === 'direct' && status.relayed === false, { route: route.out, err: route.err });
 
     const formUrl = `${server.origin}/probe/form.html`;
     const opened = await cli(['open', formUrl]);

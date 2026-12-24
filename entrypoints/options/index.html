@@ -27,6 +27,14 @@
     <p><button id="share">Share this browser</button> <button id="revoke">Stop sharing</button> <span id="remote-status"></span></p>
     <label for="invite">Invite</label>
     <textarea id="invite" readonly></textarea>
+    <h3>TURN server (final fallback only)</h3>
+    <p>
+      Used only when no direct connection and no forwarding through another controller is possible, with a warning while
+      it is. One per line: address, user name, password, for example turn:turn.example.org:3478 name secret. Stored in
+      this browser.
+    </p>
+    <textarea id="turn"></textarea>
+    <p><button id="save-turn">Save TURN server</button></p>
     <script type="module" src="./main.js"></script>
   </body>
 </html>

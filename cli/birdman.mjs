@@ -1,19 +1,17 @@
 #!/usr/bin/env node
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { homedir, networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseInvite } from 'sharesies/src/invite.js';
-import { directFirst } from '../lib/connect-policy.js';
 
-const CONNECT_TIMEOUT_MS = Number(process.env.BIRDMAN_TIMEOUT_MS ?? 45000);
+const CONNECT_TIMEOUT_MS = Number(process.env.BIRDMAN_TIMEOUT_MS ?? 90000);
 const REQUEST_TIMEOUT_MS = 60000;
-const RELAY_RETRY_MS = 60000;
-const PAIR_SETTLE_MS = 1500;
+const NETWORK_CHECK_MS = 5000;
 const USAGE = `usage: birdman <command>
   pair                                read an invite from standard input and remember it
   unpair                              forget the invite
-  status                              how this connection is routed
+  status                              the route in use: direct, forwarded or relayed
   tabs                                list tabs
   open <url> [--new-window]           open a tab
   close <tab>                         close a tab
@@ -70,136 +68,104 @@ function windowShim(link) {
 }
 
 async function connectBrowser(invite) {
-  const [{ createNodeConnector }, { startRemoteGuest }, { turnSetting, turnNames }, { describeSelectedCandidatePair }] = await Promise.all([
+  const [{ createNodeTransport }, { startRemoteGuest }, { turnSetting, turnNames }] = await Promise.all([
     import('../lib/node-transport.js'),
     import('../lib/remote-guest.js'),
     import('sharesies/src/turn.js'),
-    import('sharesies/src/rtc-node.js'),
   ]);
-  const connector = await createNodeConnector();
-  const pending = new Set();
-  let active = null;
-  let shim = null;
-  let retry = null;
-
-  const relayed = (entry) => Boolean(describeSelectedCandidatePair(entry.transport.session.peers.get(invite.hostKey)?.pc)?.relayed);
-
-  const attempt = async (turn, timeoutMs) => {
-    const transport = await connector.transport({ turn });
-    const entry = { transport, ready: false, guest: null };
-    let settle;
-    const opened = new Promise((resolve, reject) => {
-      settle = { resolve, reject };
-    });
-    entry.guest = await startRemoteGuest({
-      transport,
-      invite,
-      onReady() {
-        entry.ready = true;
-        settle.resolve();
-        if (active === entry) shim.up('ready');
-      },
-      onLost() {
-        if (!entry.ready || active !== entry) return;
-        entry.ready = false;
-        pending.clear();
-        shim.up('reset');
-      },
-      onRefused(reason) {
-        const error = Object.assign(new Error(`The browser refused this invite: ${reason}`), { refused: true });
-        settle.reject(error);
-        if (active === entry) shim.up('closed');
-      },
-      onMessage(message) {
-        if (active !== entry) return;
-        pending.delete(message.id);
-        shim.up('message', message);
-      },
-    });
-    let timer;
-    try {
-      await Promise.race([
-        opened,
-        new Promise((resolve, reject) => {
-          timer = setTimeout(() => reject(new Error(entry.guest.seenBrowser() ? 'direct' : 'absent')), timeoutMs);
-        }),
-      ]);
-    } catch (error) {
-      await entry.guest.close();
-      throw error;
-    } finally {
-      clearTimeout(timer);
-    }
-    return entry;
-  };
-
-  const warnRelay = () => console.error('WARNING: RELAYED CONNECTION. No direct route worked, so this session passes through your TURN server. Traffic stays encrypted end to end, but the server sees its volume and timing. Birdman keeps trying to connect directly.');
-
-  const retryDirect = () => {
-    retry = setInterval(async () => {
-      if (pending.size > 0) return;
-      const entry = await attempt(null, CONNECT_TIMEOUT_MS).catch(() => null);
-      if (!entry) return;
-      if (pending.size > 0 || relayed(entry)) return void entry.guest.close();
-      const old = active;
-      active = entry;
-      clearInterval(retry);
-      console.error('Direct connection established; the relay is no longer used.');
-      await old.guest.close();
-    }, RELAY_RETRY_MS);
-    retry.unref?.();
-  };
-
+  const turn = turnSetting({ turnConfig: process.env.BIRDMAN_TURN_FILE, env: { ...process.env, SHARESIES_HOME: home() } });
+  let ready = false;
+  let guest = null;
+  let route = 'none';
+  let watcher = null;
+  let settle;
+  const opened = new Promise((resolve, reject) => {
+    settle = { resolve, reject };
+  });
   const link = {
     fromClient(envelope) {
       if (envelope.kind === 'hello') {
-        if (active?.ready) shim.up('ready');
-      } else if (active?.ready) {
-        pending.add(envelope.message.id);
-        active.guest.send(envelope.message);
-      }
+        if (ready) shim.up('ready');
+      } else if (ready) guest.send(envelope.message);
     },
   };
-  shim = windowShim(link);
+  const shim = windowShim(link);
   globalThis.window = shim.page;
 
-  const close = async () => {
-    clearInterval(retry);
-    await active?.guest.close();
-    await connector.release();
+  const announce = ({ path, via, why }) => {
+    if (path === route || path === 'none') return;
+    if (path === 'turn') {
+      console.error(`WARNING: RELAYED CONNECTION. No direct route and no other controller could carry it, so this session passes through your TURN server ${turnNames(turn)}. Traffic stays encrypted end to end, but the server sees its volume and timing. Birdman keeps trying to connect directly.${why ? `\nWhy direct failed: ${why}.` : ''}`);
+    } else if (path === 'forwarded') {
+      console.error(`Note: no direct route; forwarded through another controller (${via.slice(0, 8)}), encrypted end to end.`);
+    } else if (route !== 'none') console.error('Direct connection restored.');
+    route = path;
   };
 
+  const transport = await createNodeTransport({ turn });
+  guest = await startRemoteGuest({
+    transport,
+    invite,
+    onReady() {
+      ready = true;
+      settle.resolve();
+      shim.up('ready');
+    },
+    onLost() {
+      if (!ready) return;
+      ready = false;
+      shim.up('reset');
+    },
+    onRefused(reason) {
+      ready = false;
+      settle.reject(new Error(`The browser refused this invite: ${reason}`));
+      shim.up('closed');
+    },
+    onMessage: (message) => shim.up('message', message),
+    onPath: announce,
+  });
+
+  let interfaces = JSON.stringify(networkInterfaces());
+  watcher = setInterval(() => {
+    const now = JSON.stringify(networkInterfaces());
+    if (now === interfaces) return;
+    interfaces = now;
+    guest.networkChanged();
+  }, NETWORK_CHECK_MS);
+  watcher.unref();
+
+  const close = async () => {
+    clearInterval(watcher);
+    await guest.close();
+  };
+
+  let timer;
   try {
-    active = await directFirst({
-      attemptDirect: () => attempt(null, CONNECT_TIMEOUT_MS),
-      attemptRelay: (turn) => attempt(turn, CONNECT_TIMEOUT_MS),
-      relaySetting: () => turnSetting({ turnConfig: process.env.BIRDMAN_TURN_FILE, env: { ...process.env, SHARESIES_HOME: home() } }),
-      onFallback: (turn) => console.error(`No direct connection was made. Falling back to your TURN relay ${turnNames(turn)} as a last resort.`),
-    });
+    await Promise.race([
+      opened,
+      new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(explain(guest, turn)), CONNECT_TIMEOUT_MS);
+      }),
+    ]);
   } catch (error) {
     await close();
-    throw explain(error, connector.mapping);
-  }
-  await new Promise((resolve) => setTimeout(resolve, PAIR_SETTLE_MS));
-  if (relayed(active)) {
-    warnRelay();
-    retryDirect();
+    throw error;
+  } finally {
+    clearTimeout(timer);
   }
   const { connect } = await import('../client/birdman.js');
   const birdman = await connect({ timeoutMs: CONNECT_TIMEOUT_MS, requestTimeoutMs: REQUEST_TIMEOUT_MS });
-  const status = () => ({ ...describeSelectedCandidatePair(active.transport.session.peers.get(invite.hostKey)?.pc), portMapping: connector.mapping.method ?? connector.mapping.reason });
+  const status = () => ({ ...guest.path(), relayed: guest.path().path === 'turn' });
   return { birdman, close, status };
 }
 
-function explain(error, mapping) {
-  if (error.message === 'absent') {
-    return new Error('No answer from the browser: it is not running, sharing was stopped, or the invite is from another share.');
-  }
-  if (error.message === 'direct') {
-    const port = mapping.method ? `A router port was mapped with ${mapping.method}.` : `No router port could be mapped (${mapping.reason}).`;
-    return new Error(`The browser was found but no connection could be made. Either the invite is wrong or revoked, or both networks block direct connections (symmetric NAT or a UDP firewall). ${port} Birdman relays only through a TURN server you configure in BIRDMAN_TURN_FILE or ${path.join(home(), 'turn.json')}.`);
-  }
-  return error;
+function explain(guest, turn) {
+  if (!guest.seenBrowser()) return new Error('No answer from the browser: it is not running, sharing was stopped, or the invite is from another share.');
+  const why = guest.path().why;
+  const fallback = turn
+    ? 'The TURN server you configured did not carry it either.'
+    : `Birdman relays only through a TURN server you configure in BIRDMAN_TURN_FILE or ${path.join(home(), 'turn.json')}.`;
+  return new Error(`The browser was found but no connection could be made: ${why || 'the invite may be wrong or revoked'}. ${fallback}`);
 }
 
 async function resolveTab(birdman, wanted) {

@@ -21,8 +21,7 @@
     "probe:remote-control": "node probe/remote-control.mjs"
   },
   "devDependencies": {
-    "wxt": "^0.21.5",
-    "ws": "8.23.1"
+    "wxt": "^0.21.5"
   },
   "bin": {
     "birdman": "cli/birdman.mjs"
@@ -36,9 +35,10 @@
     "node": ">=22"
   },
   "dependencies": {
+    "node-datachannel": "0.32.3",
     "nostr-tools": "2.23.9",
     "sharesies": "git+https://github.com/AnEntrypoint/sharesies.git#8c86e3b71e18d4ca6c2bcb28ce7cffdb21032165",
-    "wireweave": "git+https://github.com/AnEntrypoint/wireweave.git#dbb2d714976c02e28ec7824494b2d51777632bf7",
-    "xstate": "5.32.4"
+    "wireweave": "git+https://github.com/AnEntrypoint/wireweave.git#fc4ab133f9b874ab062a556a84411f1ee4afcd23",
+    "ws": "8.23.1"
   }
 }

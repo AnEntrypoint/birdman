@@ -144,63 +144,17 @@ The toolbar badge reads `SH` while the browser is shared and `RC` while a contro
 
 ### Networking
 
-The two ends find each other through public nostr relays, which carry only encrypted negotiation messages: no address is readable on a relay and no command or page data ever goes through one. Commands and replies travel over a direct WebRTC data channel.
+The two ends find each other through public nostr relays, which carry only negotiation messages, each encrypted to its peer: no address is readable on a relay, and no command or page data ever goes through one. Commands and replies travel over WebRTC data channels, end-to-end encrypted. The networking is [wireweave](https://github.com/AnEntrypoint/wireweave), and tries in this order:
 
-**Direct first, relay only as a last resort.** The command line tries a direct connection twice, on fresh ports. A TURN relay is used only if both fail and you have configured one, in `~/.birdman/turn.json` (mode 0600) or the file named by `BIRDMAN_TURN_FILE`:
+1. **Direct**, with every technique the platform allows: six STUN servers, host and server-reflexive candidates, router port mapping (PCP, NAT-PMP, UPnP) from the command line, port prediction for symmetric NAT, repeated ICE restarts, and a retry after a network change. Three rounds before anything else.
+2. **Forwarding through another controller** that holds the same invite and reaches both ends (for example a `birdman shell` left open on a third machine). The traffic stays encrypted end to end, so the forwarder cannot read or change it.
+3. **TURN**, only when both have failed and you have configured a server on both ends. Commands print `WARNING: RELAYED CONNECTION`, the browser badge reads `RLY` and its options page says so, and wireweave keeps retrying a direct connection and moves back to it without dropping the session.
+
+A TURN server for the command line goes in `~/.birdman/turn.json` (mode 0600) or the file named by `BIRDMAN_TURN_FILE`:
 
 ```json
 { "url": "turn:turn.example.org:3478", "username": "name", "password": "secret" }
 ```
 
-When a relay is in use the command line prints `WARNING: RELAYED CONNECTION`, the browser badge reads `RLY` and the options page says so; a `shell` or `attach` keeps trying a direct connection once a minute and moves back to it when one works. With no TURN server configured nothing is ever relayed, and a connection that cannot be made directly fails with the reason. Birdman ships no TURN server.
+and for the browser in the options page. Birdman ships no TURN server: with none configured nothing is ever relayed, and a connection that cannot be made fails with the reason. Browsers cannot open router ports, and two browsers cannot use ICE over TCP, so those measures apply only where the platform allows them. `birdman status` prints the route in use: `direct`, `forwarded` or `turn`.
 
-| Measure to connect directly | Used | Where not |
-| --- | --- | --- |
-| Three STUN servers, host and server-reflexive candidates, IPv4 and IPv6 | yes, both ends | |
-| mDNS host candidates | the browser offers them | the command line resolves them only where the system resolves `.local` names |
-| UPnP, NAT-PMP and PCP port mapping | command line | browsers cannot open router ports |
-| Trickle candidates, several signalling relays, offer retries, ICE restart, automatic reconnect | yes (wireweave) | |
-| ICE over TCP | no | the command line's WebRTC library is UDP only |
-| Port prediction for symmetric NAT | no | neither a browser nor the library exposes it |
-
-## Browser-level methods
-
-`Browser.getVersion`, `Target.getTargets`, `Target.getTargetInfo`, `Target.setDiscoverTargets`, `Target.setAutoAttach`, `Target.createTarget` (`url`, `newWindow`, `background`), `Target.closeTarget`, `Target.activateTarget`, `Target.attachToTarget`, `Target.detachFromTarget`, `Target.getBrowserContexts`.
-
-Targets are the browser's tabs, minus the orchestrator tab and Birdman's own pages (its options page), which run with the extension's privileges. `Target.createTarget` and `Page.navigate` refuse a Birdman page URL with `-32602`, session commands to a tab that shows one are refused, and an attached tab that navigates to one is detached. A tab's session id is `birdman-tab-<tabId>`, so it stays valid when the orchestrator page reloads.
-
-## Without the client
-
-The page and the extension exchange `window.postMessage` envelopes:
-
-```js
-window.postMessage({ channel: 'birdman', direction: 'down', kind: 'hello' }, location.origin);
-window.postMessage({ channel: 'birdman', direction: 'down', kind: 'message', message: { id: 1, method: 'Target.getTargets' } }, location.origin);
-```
-
-Replies and events arrive as `{ channel: 'birdman', direction: 'up', kind, message }`, where `kind` is `ready`, `message`, `reset` or `closed`.
-
-A request whose `params` is present but not an object (`null`, an array, a string or a number) is answered with error `-32602`, and one whose `method`, or `sessionId` when present, is not a string with `-32600`, from the page and the bridge alike.
-
-Chrome carries these messages between the page and the extension as JSON of at most 64 MiB. A request it cannot carry (a `BigInt` parameter, or one over the limit) is answered with error `-32602`, and a reply over the limit with error `-32000`; the link stays open. An event over the limit is dropped.
-
-## Loopback bridge
-
-Besides the orchestrator tab, the extension keeps trying to open `ws://127.0.0.1:19999/extension` and retries every two seconds. `node tools/birdman-bridge.mjs` listens there (`BIRDMAN_BRIDGE_PORT` changes the port) and relays CDP from any WebSocket client on `ws://127.0.0.1:19999/devtools/browser/birdman` to the extension; `/json/version` advertises that URL, and `Browser.setDownloadBehavior` is answered by the bridge itself. Requests on this link do not need an orchestrator tab: the same `Target.*` methods, session methods and tab events apply, and the orchestrator-tab exclusion from targets applies only while a tab holds the grant. The orchestrator page and each bridge client keep their own attachments, sessions (child sessions included), `Target.setDiscoverTargets` and `Target.setAutoAttach`, and receive only the events of the tabs they attached: a session id that the page or another client attached answers `-32001` until this client attaches that tab itself, and releasing or moving the grant neither detaches a client's tabs nor closes the tabs a client opened. When a client disconnects, or the extension loses the bridge, the tabs that only that client held are detached and left open. Clients that attach the same tab share its session id and the tab's own debugger state: a domain that one enables or disables (`Page.disable`, `Runtime.enable`, a session-level `Target.setAutoAttach`) is enabled or disabled for every holder, and every holder receives that tab's events. The bridge refuses WebSocket upgrades that carry a web `Origin`, and any request whose `Host` is not `127.0.0.1`, `localhost` or `[::1]` with its port, so neither a web page nor a DNS-rebound name can reach it; whatever local process connects can drive the browser, so run the bridge only on a machine you trust.
-
-Between the bridge and the extension, each forwarded request carries `client`, an id the bridge gives each WebSocket client, and each event the extension sends for a client carries it back so that the bridge delivers it to that client alone. The bridge sends `{ bridge: 'clients', clients }` with the ids of its open clients when a client connects or disconnects and when the extension connects; the extension drops the state of every client not listed. A request without `client`, from an older bridge, uses one link shared by all its clients, and the bridge sends an event without `client` to every client.
-
-## Layout
-
-- `entrypoints/background.js` picks the backend at run time: `debugger-backend` when `browser.debugger` exists, `webext-backend` otherwise.
-- `entrypoints/bridge.js` is injected into the orchestrator tab and relays between the page and the background.
-- `entrypoints/presence.content.js` runs on every page and answers the client's hello with `idle`, so a page can tell "not active here" from "no Birdman".
-- `entrypoints/options/` is the options page that lists the sites allowed to activate by themselves (`storage.local`, key `allowedOrigins`).
-- `lib/orchestrator.js` holds everything both browsers share: the grant, the `Target.*` methods and tab events.
-- `wxt.config.js` holds the manifest and its per-browser differences.
-
-## Develop
-
-- `npm run demo` serves `demo/` and `client/` on `127.0.0.1` and prints the URL of a small orchestrator page: `http://127.0.0.1:8787/demo/`, or a free port when 8787 is taken. `PORT` pins the port. It answers 404 for any other path and for any path segment that starts with a dot, and 403 to a request whose `Host` is not `127.0.0.1`, `localhost` or `[::1]` with its port. The probes serve `probe/` as well.
-- Release: push a tag `vX.Y.Z` that matches `package.json`. `.github/workflows/release.yml` builds both zips and publishes them as `birdman-chrome.zip` and `birdman-firefox.zip`, and the client alone as `birdman-client.js`.
-- `npm run probe` builds both targets, then drives each end to end in a headless browser. `CHROME_PATH` names a Chromium binary and `FIREFOX_PATH` a Firefox binary.
