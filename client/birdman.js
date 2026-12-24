@@ -173,6 +173,7 @@ export class BirdmanSession {
   }
 
   async type(selector, text) {
+    if (text.includes('\n')) await this.#foreground();
     if (!(await this.evaluate(pageSelectText, selector))) throw noElement(selector);
     const inserted = await this.#insertLines(text.split('\n'));
     if (!inserted) await this.evaluate(pageSetText, selector, text);
