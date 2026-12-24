@@ -9,7 +9,7 @@ const CLI = path.join(root, 'cli', 'birdman.mjs');
 const RUN_MS = 150000;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-await probe('remote-control', async ({ check, browser, serviceWorker, server }) => {
+await probe('remote-control', async ({ check, browser, serviceWorker, server, restart }) => {
   const home = await mkdtemp(path.join(tmpdir(), 'birdman-remote-home-'));
   const env = { ...process.env, BIRDMAN_HOME: home, BIRDMAN_TIMEOUT_MS: '30000' };
   const children = new Set();
@@ -60,6 +60,7 @@ await probe('remote-control', async ({ check, browser, serviceWorker, server }) 
     const optionsId = await waitFor('options target', async () =>
       (await browser.send('Target.getTargets')).targetInfos.find((target) => target.url.endsWith('/options.html'))?.targetId);
     const options = await browser.attach(optionsId);
+    await waitFor('options page', () => browser.evaluate(options, "Boolean(document.getElementById('invite'))"));
     const clickElement = async (id) => {
       const box = await waitFor(id, () =>
         browser.evaluate(options, `(() => { const e = document.getElementById('${id}'); if (!e || e.disabled) return null; e.scrollIntoView(); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`));
@@ -124,18 +125,16 @@ await probe('remote-control', async ({ check, browser, serviceWorker, server }) 
     check('a shell stays connected', !/^error|no answer/.test(first), first);
     check('the badge shows the browser is being controlled', (await waitFor('RC badge', async () => (await badge()) === 'RC')) === true, await badge());
 
-    await serviceWorker('chrome.runtime.reload()').catch(() => {});
-    await pause(3000);
+    const restarted = await restart();
     let again = 'no answer';
     const listing = (text) => /https?:|chrome|about/.test(text) && !text.startsWith('error');
     for (let attempt = 0; attempt < 12 && !listing(again); attempt += 1) {
       await pause(3000);
       again = await held.run('tabs', /https?:|chrome|about/, 8000);
     }
-    check('the connection comes back by itself after the extension restarts', listing(again), again.slice(0, 300));
+    check('the connection comes back by itself after the browser restarts', listing(again), again.slice(0, 300));
 
-    const workerAgain = await waitFor('restarted service worker', () => browser.extensionWorker('Birdman'));
-    const inWorker = (expression) => browser.evaluate(workerAgain, expression);
+    const inWorker = restarted.serviceWorker;
     await waitFor('RC badge again', async () => (await inWorker('chrome.action.getBadgeText({})')) === 'RC');
     await inWorker('chrome.tabs.query({}).then((tabs) => chrome.action.onClicked.dispatch(tabs[0]))');
     const revokedBadge = await waitFor('badge cleared', async () => (await inWorker('chrome.action.getBadgeText({})')) === '');
@@ -151,10 +150,11 @@ await probe('remote-control', async ({ check, browser, serviceWorker, server }) 
 
     const [seed, hostKey] = invite.split('.');
     const secondOptions = await waitFor('options target', async () =>
-      (await browser.send('Target.getTargets')).targetInfos.find((target) => target.url.endsWith('/options.html'))?.targetId);
-    const page = await browser.attach(secondOptions);
-    await browser.evaluate(page, "document.getElementById('share').click()");
-    const fresh = await waitFor('new invite', async () => (await browser.evaluate(page, "document.getElementById('invite').value")) || null);
+      (await restarted.browser.send('Target.getTargets')).targetInfos.find((target) => target.url.endsWith('/options.html'))?.targetId);
+    const page = await restarted.browser.attach(secondOptions);
+    await waitFor('options page ready', () => restarted.browser.evaluate(page, "Boolean(document.getElementById('remote-status')?.textContent)"));
+    await restarted.browser.evaluate(page, "document.getElementById('share').click()");
+    const fresh = await waitFor('new invite', async () => (await restarted.browser.evaluate(page, "document.getElementById('invite').value")) || null);
     const [freshSeed, freshHost] = fresh.split('.');
     check('sharing again makes a new invite', freshSeed !== seed && freshHost !== hostKey, true);
     const wrong = `${freshSeed.slice(0, -1)}${freshSeed.endsWith('0') ? '1' : '0'}.${freshHost}`;

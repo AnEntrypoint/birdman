@@ -109,7 +109,7 @@ export async function probe(tag, body, { browser: kind = 'chrome', servers = 1, 
   const extensionPath = bridgePort === undefined ? built : await extensionWithBridgePort(built, `${profile}-extension`, bridgePort);
   const [command, args, env] = await driver.spawnArgs(profile, { extensionPath });
   const debugPort = args.includes('--remote-debugging-port') ? args[args.indexOf('--remote-debugging-port') + 1] : null;
-  const child = spawn(command, args, { stdio: 'ignore', detached: true, env });
+  let child = spawn(command, args, { stdio: 'ignore', detached: true, env });
   const spawned = new Promise((resolve, reject) => {
     child.once('spawn', resolve);
     child.once('error', reject);
@@ -118,7 +118,19 @@ export async function probe(tag, body, { browser: kind = 'chrome', servers = 1, 
   try {
     await spawned;
     const session = await driver.connect({ profile, debugPort, extensionPath });
-    await body({ check, servers: started, server: started[0], ...session });
+    let current = session;
+    const restart = async () => {
+      const exited = new Promise((resolve) => child.once('exit', resolve));
+      current.browser.send('Browser.close').catch(() => {});
+      const late = setTimeout(() => process.kill(-child.pid, 'SIGKILL'), 15000);
+      await exited;
+      clearTimeout(late);
+      await rm(path.join(profile, 'DevToolsActivePort'), { force: true });
+      child = spawn(command, args, { stdio: 'ignore', detached: true, env });
+      current = await driver.connect({ profile, debugPort, extensionPath });
+      return current;
+    };
+    await body({ check, servers: started, server: started[0], restart, ...session });
   } catch (error) {
     check('probe ran to completion', false, error.message);
   } finally {
