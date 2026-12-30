@@ -134,7 +134,11 @@ export async function probe(tag, body, { browser: kind = 'chrome', servers = 1, 
   } catch (error) {
     check('probe ran to completion', false, error.message);
   } finally {
-    if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
+    try {
+      if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error;
+    }
     await Promise.all(started.map((server) => server.close()));
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     if (extensionPath !== built) await rm(extensionPath, { recursive: true, force: true });
