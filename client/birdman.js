@@ -27,6 +27,21 @@ const failure = (message) => new BirdmanError({ code: ERROR_SERVER, message });
 const noElement = (selector) => failure(`No element matches ${selector}`);
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const isMissingMethod = (error) => error.code === ERROR_METHOD_NOT_FOUND;
+const BODILESS_STATUS = new Set([101, 103, 204, 205, 304]);
+const CHUNK = 0x8000;
+const toBase64 = (bytes) => {
+  let binary = '';
+  for (let at = 0; at < bytes.length; at += CHUNK) binary += String.fromCharCode(...bytes.subarray(at, at + CHUNK));
+  return btoa(binary);
+};
+const fromBase64 = (text) => Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
+const unlessAborted = (signal, promise) =>
+  new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    if (signal.aborted) stop();
+    else signal.addEventListener('abort', stop, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
 const requestTimeoutOf = (timeoutMs) => {
   if (timeoutMs === undefined || timeoutMs === Infinity || (typeof timeoutMs === 'number' && timeoutMs > 0 && timeoutMs <= MAX_TIMER_MS)) return timeoutMs;
   throw new RangeError(`A request timeout must be a number of milliseconds above 0 and at most ${MAX_TIMER_MS}, or Infinity; got ${String(timeoutMs)}`);
@@ -248,6 +263,7 @@ export class Birdman {
   #transports = new Set();
   #installed = false;
   #targetOrigin = pageWindow.origin === 'null' ? '*' : pageWindow.origin;
+  #tag = Math.random().toString(36).slice(2, 8);
 
   ready = false;
 
@@ -349,7 +365,7 @@ export class Birdman {
     } catch (error) {
       return Promise.reject(error);
     }
-    const id = `birdman-${(sequence += 1)}`;
+    const id = `birdman-${this.#tag}-${(sequence += 1)}`;
     return new Promise((resolve, reject) => {
       const expire = () => {
         this.#pending.delete(id);
@@ -423,6 +439,46 @@ export class Birdman {
     return transport;
   }
 
+  async fetch(input, init = {}) {
+    const request = new Request(input, init);
+    const headers = new Headers(request.headers);
+    for (const [name, value] of new Headers(init.headers)) headers.set(name, value);
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    const { signal } = request;
+    signal.throwIfAborted();
+    const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    const cancel = () => this.send('Birdman.fetchCancel', { requestId }).catch(() => {});
+    const settle = () => signal.removeEventListener('abort', cancel);
+    signal.addEventListener('abort', cancel, { once: true });
+    const head = await unlessAborted(
+      signal,
+      this.send('Birdman.fetch', { requestId, url: request.url, method: request.method, headers: [...headers], body: bytes.length ? toBase64(bytes) : undefined }),
+    ).catch((error) => {
+      settle();
+      throw error;
+    });
+    const { status, statusText } = head;
+    const bodiless = BODILESS_STATUS.has(status);
+    if (bodiless) {
+      settle();
+      cancel();
+    }
+    const body = bodiless
+      ? null
+      : new ReadableStream({
+          pull: async (controller) => {
+            const chunk = await unlessAborted(signal, this.send('Birdman.fetchRead', { requestId }));
+            if (!chunk.done) return controller.enqueue(fromBase64(chunk.data));
+            settle();
+            controller.close();
+          },
+          cancel: () => {
+            settle();
+            return cancel();
+          },
+        });
+    return new Response(body, { status, statusText, headers: head.headers });
+  }
   dispose() {
     pageWindow.removeEventListener('message', this.#receive);
     this.#failPending('Birdman client disposed');

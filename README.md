@@ -90,6 +90,7 @@ await birdman.close(targetId);
 | `birdman.attach(targetId or matcher)` | a session for a target id, or for the first tab that `find` matches; throws when none matches |
 | `session.evaluate(expression or function, ...args)` | the page's value; an exception becomes a `BirdmanError` |
 | `session.type(selector, text)`, `session.click(selector)`, `session.submit(selector, { confirm, timeoutMs })` | page actions, described below |
+| `birdman.fetch(input, init)` | a `Response` for a site the page may not reach itself, described below |
 | `birdman.transport()` | a raw string transport (`send`, `onmessage`, `onclose`, `close`) for a CDP library |
 
 Requests have no time limit by default, because a CDP call takes as long as the page makes it: `Runtime.evaluate` with `awaitPromise` waits for the page's promise, however long it takes. `connect({ requestTimeoutMs })` sets a limit for every request of that client, and the last argument of `send` (`session.send(method, params, { timeoutMs })` on a session) sets one for a single request, or lifts the client's with `Infinity`. A request with no answer within its limit rejects with a `BirdmanError` whose `code` is `TIMED_OUT` (`-32012`). The limit ends only the wait: the browser still carries the request out, and its late reply is dropped. A limit that is not a number above 0 and at most 2147483647, or `Infinity`, throws a `RangeError`. Browsers throttle timers in a background tab, so an orchestrator tab that is not in front may reject up to about a second late. `session.evaluate` and the page actions use the client's limit.
@@ -111,6 +112,25 @@ A tab that the orchestrator opens with `Target.createTarget`, sent to the browse
 ## Events for attached tabs
 
 Attaching to a tab turns on its page events for the orchestrator, so the client does not need `Page.enable`: `Page.frameNavigated`, `Page.domContentEventFired` and `Page.loadEventFired` arrive with that tab's session id. Each attached tab's title or URL changes arrive as `Target.targetInfoChanged`, and closing an attached tab sends `Target.targetDestroyed`. These two events reach the client whether or not `Target.setDiscoverTargets` is on, and a tab that was attached during a grant still sends `Target.targetDestroyed` after the client detached it. Page events stop when the client sends `Page.disable`. Chrome and Firefox send the same events; Firefox's page events come from `webNavigation`, its target events from `tabs.onUpdated` and `tabs.onRemoved`.
+
+## Fetch sites that refuse web pages
+
+A page may only read a site that allows it (CORS). `birdman.fetch` asks the extension to make the request instead, so the orchestrator page can reach the rest:
+
+```js
+const birdman = await connect();
+const reply = await birdman.fetch('https://api.example.com/v1/chat', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ stream: true }),
+  signal,
+});
+for await (const chunk of reply.body) console.log(chunk);
+```
+
+It takes what `fetch` takes and answers with a `Response` whose body streams. Only `http` and `https` are fetched. No cookie of the browser's is sent or stored. There is no time limit: `signal` or cancelling the body ends the request, as does releasing the grant or reloading the page. The response's `url` is empty.
+
+An extension older than 0.5.0 answers with error `-32601`.
 
 ## Remote control from the command line
 
