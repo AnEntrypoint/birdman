@@ -1,6 +1,6 @@
 {
   "name": "birdman",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "Browser extension that lets one tab, or a paired command line on another machine, drive the browser through the Chrome DevTools Protocol.",
@@ -16,7 +16,8 @@
     "probe:activation": "node probe/activation.mjs",
     "probe:background-click": "node probe/background-click.mjs",
     "probe:bridge": "node probe/bridge.mjs chrome && node probe/bridge.mjs firefox",
-    "probe": "npm run build && npm run probe:chrome && npm run probe:firefox && npm run probe:regressions && npm run probe:activation && npm run probe:background-click && npm run probe:bridge",
+    "probe:fetch": "node probe/fetch.mjs chrome && node probe/fetch.mjs firefox",
+    "probe": "npm run build && npm run probe:chrome && npm run probe:firefox && npm run probe:regressions && npm run probe:activation && npm run probe:background-click && npm run probe:bridge && npm run probe:fetch",
     "test": "node --test --test-force-exit --test-timeout=240000 test/*.test.mjs",
     "probe:remote-control": "node probe/remote-control.mjs"
   },
